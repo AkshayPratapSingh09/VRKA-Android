@@ -1,5 +1,7 @@
 package com.mvrk.vrka
 
+import androidx.compose.ui.res.stringResource
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -93,7 +95,12 @@ fun VrkaRoot(
         pageCount = { destinations.size },
     )
     val destination = destinations[pagerState.currentPage]
-    var pendingRequest by remember { mutableStateOf<DownloadRequest?>(null) }
+    // Pull-based pager position: the navbar reads this on demand instead of receiving
+    // the offset as a parameter, so swiping no longer recomposes the bar every frame.
+    val pagerPositionProvider = remember(pagerState) {
+        { pagerState.currentPage + pagerState.currentPageOffsetFraction }
+    }
+    var pendingDownload by remember { mutableStateOf<PendingDownload?>(null) }
     var pendingRequestTitle by remember { mutableStateOf("") }
     var pendingRequestUploader by remember { mutableStateOf("") }
     var pendingRequestThumbnailUrl by remember { mutableStateOf<String?>(null) }
@@ -123,8 +130,17 @@ fun VrkaRoot(
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) {
-        pendingRequest?.let { req -> manager.enqueue(req, pendingRequestTitle, pendingRequestUploader, pendingRequestThumbnailUrl, pendingRequestDurationText) }
-        pendingRequest = null
+        pendingDownload?.let {
+            manager.enqueue(
+                it.request,
+                it.estimate,
+                pendingRequestTitle,
+                pendingRequestUploader,
+                pendingRequestThumbnailUrl,
+                pendingRequestDurationText,
+            )
+        }
+        pendingDownload = null
         pendingRequestTitle = ""
         pendingRequestUploader = ""
         pendingRequestThumbnailUrl = null
@@ -135,6 +151,7 @@ fun VrkaRoot(
 
     fun enqueue(
         request: DownloadRequest,
+        estimate: SizeEstimate? = null,
         title: String = "",
         uploader: String = "",
         thumbnailUrl: String? = null,
@@ -146,19 +163,28 @@ fun VrkaRoot(
                 Manifest.permission.POST_NOTIFICATIONS,
             ) != PackageManager.PERMISSION_GRANTED
         if (needsPermission) {
-            pendingRequest = request
+            pendingDownload = PendingDownload(request, estimate)
             pendingRequestTitle = title
             pendingRequestUploader = uploader
             pendingRequestThumbnailUrl = thumbnailUrl
             pendingRequestDurationText = durationText
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            manager.enqueue(request, title, uploader, thumbnailUrl, durationText)
+            manager.enqueue(
+                request,
+                estimate,
+                title,
+                uploader,
+                thumbnailUrl,
+                durationText,
+            )
         }
         scope.launch {
             pagerState.animateScrollToPage(destinations.indexOf(VrkaDestination.QUEUE))
         }
     }
+
+    val enqueueFailedMessage = stringResource(R.string.snackbar_enqueue_failed)
 
     fun downloadAppUpdate(release: AppReleaseInfo) {
         val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -211,9 +237,9 @@ fun VrkaRoot(
                     val historyJobs = remember(jobs) { jobs.filter { it.state.isTerminal } }
 
                     val handleEnqueue = remember(scope, snackbar) {
-                        { request: DownloadRequest ->
-                            runCatching { enqueue(request) }.onFailure { error ->
-                                pendingRequest = null
+                        { request: DownloadRequest, estimate: SizeEstimate? ->
+                            runCatching { enqueue(request, estimate) }.onFailure { error ->
+                                pendingDownload = null
                                 val message = error.message ?: "Could not add download"
                                 scope.launch { snackbar.showSnackbar(message) }
                             }
@@ -271,12 +297,12 @@ fun VrkaRoot(
                                     settings = settings,
                                     repository = manager.settingsRepository,
                                     runtime = runtime,
-                                    initialUrl = sharedUrlForHome,
-                                    onInitialUrlConsumed = { sharedUrlForHome = null },
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .statusBarsPadding(),
                                     onEnqueue = handleEnqueue,
+                                    onEstimateSize = { request, force -> manager.estimateSize(request, force) },
+                                    onLoadMetadata = { request -> manager.metadata(request) },
                                     onOpenFormatPicker = { targetUrl ->
                                         activeSharePicker = SharePickerRequest(url = targetUrl)
                                     },
@@ -290,7 +316,7 @@ fun VrkaRoot(
                             VrkaDestination.QUEUE -> {
                                 JobsScreen(
                                     jobs = activeJobs,
-                                    emptyMessage = "Your active queue is empty.",
+                                    emptyMessage = stringResource(R.string.queue_empty_message),
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .statusBarsPadding(),
@@ -306,7 +332,7 @@ fun VrkaRoot(
                             VrkaDestination.HISTORY -> {
                                 JobsScreen(
                                     jobs = historyJobs,
-                                    emptyMessage = "Completed and failed downloads appear here.",
+                                    emptyMessage = stringResource(R.string.history_empty_message),
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .statusBarsPadding(),
@@ -329,6 +355,7 @@ fun VrkaRoot(
                                     runtime = runtime,
                                     repository = manager.settingsRepository,
                                     onUpdateRuntime = manager::updateRuntime,
+                                    runtimeManager = manager.ytDlpRuntimeManager,
                                     diagnostics = diagnostics,
                                     onClearDiagnostics = manager::clearDiagnostics,
                                     modifier = Modifier
@@ -385,7 +412,7 @@ fun VrkaRoot(
 
                     VrkaFloatingNavBar(
                         selectedDestination = destination,
-                        pagerPositionProvider = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+                        pagerPositionProvider = pagerPositionProvider,
                         onDestinationSelected = { dest ->
                             scope.launch {
                                 pagerState.animateScrollToPage(
@@ -440,7 +467,14 @@ fun VrkaRoot(
                             activeSharePicker = null
                         },
                         onEnqueue = { downloadRequest, title, uploader, thumbnailUrl, durationText ->
-                            enqueue(downloadRequest, title, uploader, thumbnailUrl, durationText)
+                            enqueue(
+                                request = downloadRequest,
+                                estimate = null,
+                                title = title,
+                                uploader = uploader,
+                                thumbnailUrl = thumbnailUrl,
+                                durationText = durationText,
+                            )
                             activeSharePicker = null
                             scope.launch {
                                 val label = if (title.isNotBlank()) title else downloadRequest.quality.label
@@ -452,13 +486,13 @@ fun VrkaRoot(
             }
         }
     }
-    }
 
     LaunchedEffect(openQueueToken) {
         if (openQueueToken > 0L) {
             pagerState.animateScrollToPage(destinations.indexOf(VrkaDestination.QUEUE))
         }
     }
+}
 }
 
 @Composable
@@ -503,7 +537,7 @@ private fun FallbackInteractionOverlay(
                                 color = VrkaWarning.copy(alpha = 0.2f),
                             ) {
                                 Text(
-                                    "BROWSER FALLBACK",
+                                    stringResource(R.string.fallback_badge),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                                     color = VrkaWarning,
@@ -536,7 +570,7 @@ private fun FallbackInteractionOverlay(
                                 shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
                                 modifier = Modifier.height(34.dp),
                             ) {
-                                Text("Minimize", style = MaterialTheme.typography.labelMedium)
+                                Text(stringResource(R.string.fallback_minimize), style = MaterialTheme.typography.labelMedium)
                             }
                             Button(
                                 onClick = onCancel,
@@ -548,7 +582,7 @@ private fun FallbackInteractionOverlay(
                                 shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
                                 modifier = Modifier.height(34.dp),
                             ) {
-                                Text("Cancel", style = MaterialTheme.typography.labelMedium)
+                                Text(stringResource(R.string.fallback_cancel), style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -593,7 +627,7 @@ private fun FallbackInteractionOverlay(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            "Initializing fallback browser session...",
+                            stringResource(R.string.fallback_initializing),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

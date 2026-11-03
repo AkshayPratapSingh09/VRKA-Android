@@ -18,6 +18,10 @@ class MainActivity : ComponentActivity() {
     private val sharedUrls = MutableStateFlow<String?>(null)
     private val sharePickerRequests = MutableStateFlow<SharePickerRequest?>(null)
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(LocaleHelper.applyLocale(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleIntent(intent)
@@ -48,6 +52,11 @@ class MainActivity : ComponentActivity() {
             openQueueRequests.value = System.currentTimeMillis()
             intent.removeExtra(EXTRA_OPEN_QUEUE)
         }
+        intent.getStringExtra(EXTRA_FALLBACK_JOB_ID)?.let { jobId ->
+            vrkaApplication.downloads.showFallbackView(jobId)
+            openQueueRequests.value = System.currentTimeMillis()
+            intent.removeExtra(EXTRA_FALLBACK_JOB_ID)
+        }
 
         val isShare = intent.action == Intent.ACTION_SEND
         val rawText = when (intent.action) {
@@ -72,19 +81,14 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_QUEUE = "com.mvrk.vrka.OPEN_QUEUE"
         const val EXTRA_URL = "com.mvrk.vrka.URL"
+        const val EXTRA_FALLBACK_JOB_ID = "com.mvrk.vrka.FALLBACK_JOB_ID"
         const val ACTION_OPEN_APP_UPDATE = "com.mvrk.vrka.action.OPEN_APP_UPDATE"
         const val EXTRA_OPEN_APP_UPDATE = "com.mvrk.vrka.OPEN_APP_UPDATE"
     }
 }
 
 object UrlExtractor {
-    private val URL_REGEX = Regex("""https?://[^\s]+""", RegexOption.IGNORE_CASE)
-
-    fun extractUrl(text: String?): String? {
-        if (text.isNullOrBlank()) return null
-        val match = URL_REGEX.find(text.trim())?.value ?: return null
-        return match.trimEnd('.', ',', ';', '!', '?', ')', ']', '"', '\'')
-    }
+    fun extractUrl(text: String?): String? = ShareLinkValidator.extract(text)
 
     fun extractTitleHint(text: String?): String? {
         if (text.isNullOrBlank()) return null

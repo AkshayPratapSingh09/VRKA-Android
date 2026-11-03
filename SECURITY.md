@@ -4,6 +4,7 @@
 
 | Version | Supported |
 | :--- | :--- |
+| 5.1.0 | :white_check_mark: |
 | 5.0.2 | :white_check_mark: |
 | 5.0.1 and older | :x: |
 
@@ -13,9 +14,28 @@ Report vulnerabilities through the [GitHub security page](https://github.com/Mav
 
 ## Release Integrity
 
-The official v5.0.2 release APK is production-signed. Verify its signature and SHA-256 against `RELEASE_EVIDENCE.md` or official GitHub release checksums before installation.
+The official v5.1.0 release APK is production-signed. Verify its signature and SHA-256 against `RELEASE_EVIDENCE.md` or official GitHub release checksums before installation.
 
 The `release` build type requires explicit signing properties; it has no debug-key fallback. Never publish signing properties, keystores, passwords, or private signing keys in this repository or artifact package.
+
+## OpenPGP Release Signing and Trust Anchor
+
+All official application updates are cryptographically authenticated using detached OpenPGP signatures over versioned release manifests (`VRKA-Android-vX.Y.Z.manifest.json`).
+
+The application binary embeds and pins the official VRKA OpenPGP release signing public key:
+- **User ID:** `VRKA Official Release Signer (VRKA Persistent Release Signing Key) <security@vrka.org>`
+- **Key ID:** `0xD519380BEBA1B9F7`
+- **Key Fingerprint:** `71165A658B3A8612AC2568C6D519380BEBA1B9F7`
+- **Key Algorithm:** RSA 4096-bit
+- **Resource Location:** `app/src/main/res/raw/vrka_release_pubkey.asc`
+
+### Cryptographic Policy and Downgrade Defense
+- **Algorithm Enforcement:** The updater strictly rejects weak or broken cryptographic algorithms (MD5, SHA-1, RIPEMD-160, DSA). Release signatures must use SHA-256 or stronger.
+- **Issuer Fingerprint Verification:** Detached signatures must contain an issuer fingerprint subpacket matching the pinned trust anchor.
+- **Anti-Rollback Protection:** Monotonically increasing `metadata_revision` numbers prevent replay attacks and downgrade of release metadata.
+- **Anti-Downgrade Protection:** Updates with `versionCode` less than the currently installed version are rejected before download.
+- **Anti-Freeze Protection:** Release manifests enforce an expiration timestamp (`expires_at`), preventing freeze attacks where an attacker serves stale but validly signed metadata.
+- **Certificate Pinning:** The manifest binds the target APK to the production signing certificate SHA-256 (`9BEFDBF4FB00ACEDB72F866CE4016944C95EA99448E205768383B310CA11E1FA`).
 
 ## Security Boundaries
 
