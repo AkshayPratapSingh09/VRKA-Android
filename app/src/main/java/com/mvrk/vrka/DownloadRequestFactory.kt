@@ -166,6 +166,7 @@ internal object DownloadRequestFactory {
             addOption("--concurrent-fragments", "4")
             addOption("--print", "before_dl:__VRKA_TITLE__%(title)s")
             addOption("--print", "before_dl:__VRKA_UPLOADER__%(channel,uploader,creator,artist,uploader_id|)s")
+            addOption("--print", "before_dl:__VRKA_DURATION__%(duration_string|)s")
             addOption("--print", "before_dl:__VRKA_THUMB__%(thumbnail|)s")
             addOption("--print", "after_move:$outputMarker%(filepath)s")
             val stagingTemplate = if (options.isPlaylist) {
@@ -199,6 +200,7 @@ internal object DownloadRequestFactory {
                     addOption("-S", "res,fps")
                 }
                 addOption("--merge-output-format", "mp4")
+                if (options.embedThumbnail) addOption("--embed-thumbnail")
             }
 
             if (options.embedMetadata) {

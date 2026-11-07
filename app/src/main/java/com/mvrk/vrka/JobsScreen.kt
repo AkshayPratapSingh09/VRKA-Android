@@ -622,8 +622,10 @@ private fun JobCard(
                 modifier = Modifier
                     .padding(end = 12.dp)
                     .padding(vertical = 4.dp)
-                    .size(width = 82.dp, height = 54.dp)
-                    .clip(RoundedCornerShape(10.dp)),
+                    .size(width = 96.dp, height = 54.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(VrkaTokens.SurfaceInset)
+                    .border(BorderStroke(0.75.dp, VrkaTokens.BorderSubtle), RoundedCornerShape(8.dp)),
             ) {
                 AsyncThumbnail(
                     url = job.thumbnailUrl,
@@ -632,7 +634,7 @@ private fun JobCard(
                 if (!job.durationText.isNullOrBlank()) {
                     Surface(
                         shape = RoundedCornerShape(4.dp),
-                        color = Color(0xDD000000),
+                        color = Color(0xCC000000),
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(3.dp),
@@ -1053,7 +1055,7 @@ private fun MediaTagBadge(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FolderActionButton(
     job: DownloadJob,
@@ -1071,50 +1073,28 @@ private fun FolderActionButton(
         }
     }
 
-    val tooltipState = rememberTooltipState()
-    val scope = rememberCoroutineScope()
-
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
-        tooltip = {
-            PlainTooltip(
-                shape = RoundedCornerShape(6.dp),
-                containerColor = VrkaTokens.SurfaceElevated,
-                contentColor = VrkaTokens.TextPrimary,
-            ) {
-                Text(
-                    text = "Saved in: $locationDisplay",
-                    fontFamily = VrkaSansFamily,
-                    fontSize = 11.sp,
-                )
-            }
-        },
-        state = tooltipState,
+    Box(
+        modifier = modifier
+            .size(28.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(VrkaTokens.SurfaceInset)
+            .border(BorderStroke(0.75.dp, VrkaTokens.BorderSubtle), RoundedCornerShape(7.dp))
+            .combinedClickable(
+                onClick = {
+                    openDownloadFolder(context, treeUri)
+                },
+                onLongClick = {
+                    Toast.makeText(context, "Saved in: $locationDisplay", Toast.LENGTH_SHORT).show()
+                },
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = modifier
-                .size(28.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .background(VrkaTokens.SurfaceInset)
-                .border(BorderStroke(0.75.dp, VrkaTokens.BorderSubtle), RoundedCornerShape(7.dp))
-                .combinedClickable(
-                    onClick = {
-                        openDownloadFolder(context, treeUri)
-                    },
-                    onLongClick = {
-                        Toast.makeText(context, "Location: $locationDisplay", Toast.LENGTH_SHORT).show()
-                        scope.launch { tooltipState.show() }
-                    },
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_folder),
-                contentDescription = "Open Folder",
-                tint = VrkaTokens.TextSecondary,
-                modifier = Modifier.size(15.dp),
-            )
-        }
+        Icon(
+            painter = painterResource(R.drawable.ic_folder),
+            contentDescription = "Open Folder",
+            tint = VrkaTokens.TextSecondary,
+            modifier = Modifier.size(15.dp),
+        )
     }
 }
 

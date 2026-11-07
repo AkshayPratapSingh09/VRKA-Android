@@ -1,5 +1,6 @@
 package com.mvrk.vrka
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Image
@@ -32,7 +33,7 @@ object ThumbnailCache {
     private val cacheSize = (maxMemory / 8).coerceAtLeast(1024)
     private val cache = object : LruCache<String, ImageBitmap>(cacheSize) {
         override fun sizeOf(key: String, value: ImageBitmap): Int {
-            return (value.width * value.height * 4) / 1024
+            return (value.width * value.height * 2) / 1024
         }
     }
 
@@ -53,19 +54,43 @@ fun AsyncThumbnail(
     }
 
     LaunchedEffect(url) {
-        if (!url.isNullOrBlank() && bitmap == null) {
+        if (!url.isNullOrBlank() && (url.startsWith("http://") || url.startsWith("https://")) && bitmap == null) {
             val cached = ThumbnailCache.get(url)
             if (cached != null) {
                 bitmap = cached
             } else {
                 val loaded = withContext(Dispatchers.IO) {
                     runCatching {
-                        val connection = URL(url).openConnection() as HttpURLConnection
-                        connection.connectTimeout = 6000
-                        connection.readTimeout = 6000
-                        connection.inputStream.use { stream ->
-                            BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 8000
+                            readTimeout = 8000
+                            instanceFollowRedirects = true
+                            setRequestProperty("User-Agent", "Mozilla/5.0")
                         }
+                        val bytes = connection.inputStream.use { it.readBytes() }
+                        if (bytes.isEmpty()) return@runCatching null
+
+                        val boundsOpts = BitmapFactory.Options().apply {
+                            inJustDecodeBounds = true
+                        }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOpts)
+
+                        var inSample = 1
+                        val reqWidth = 320
+                        val reqHeight = 180
+                        if (boundsOpts.outHeight > reqHeight || boundsOpts.outWidth > reqWidth) {
+                            val halfHeight = boundsOpts.outHeight / 2
+                            val halfWidth = boundsOpts.outWidth / 2
+                            while ((halfHeight / inSample) >= reqHeight && (halfWidth / inSample) >= reqWidth) {
+                                inSample *= 2
+                            }
+                        }
+
+                        val decodeOpts = BitmapFactory.Options().apply {
+                            inSampleSize = inSample
+                            inPreferredConfig = Bitmap.Config.RGB_565
+                        }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)?.asImageBitmap()
                     }.getOrNull()
                 }
                 if (loaded != null) {
@@ -77,7 +102,7 @@ fun AsyncThumbnail(
     }
 
     Box(
-        modifier = modifier.background(Color(0xFF22242B)),
+        modifier = modifier.background(Color(0xFF17181C)),
         contentAlignment = Alignment.Center,
     ) {
         val currentBitmap = bitmap

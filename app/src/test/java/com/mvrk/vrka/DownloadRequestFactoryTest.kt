@@ -448,6 +448,24 @@ class DownloadRequestFactoryTest {
             ),
         )
         assertTrue(opusRequest.hasOption("--embed-thumbnail"))
+
+        val videoWithThumbnail = built(
+            DownloadRequest(
+                url = URL,
+                mode = MediaMode.VIDEO,
+                embedThumbnail = true,
+            ),
+        )
+        assertTrue(videoWithThumbnail.hasOption("--embed-thumbnail"))
+
+        val videoWithoutThumbnail = built(
+            DownloadRequest(
+                url = URL,
+                mode = MediaMode.VIDEO,
+                embedThumbnail = false,
+            ),
+        )
+        assertFalse(videoWithoutThumbnail.hasOption("--embed-thumbnail"))
     }
 
     @Test
@@ -466,6 +484,7 @@ class DownloadRequestFactoryTest {
         assertTrue("Should include parse-metadata for artist", command.contains("--parse-metadata"))
         assertTrue(command.any { it.contains("%(channel,uploader,creator,artist,uploader_id|)s:%(artist)s") })
         assertTrue(command.any { it.contains("before_dl:__VRKA_UPLOADER__%(channel,uploader,creator,artist,uploader_id|)s") })
+        assertTrue(command.any { it.contains("before_dl:__VRKA_DURATION__%(duration_string|)s") })
     }
 
     @Test

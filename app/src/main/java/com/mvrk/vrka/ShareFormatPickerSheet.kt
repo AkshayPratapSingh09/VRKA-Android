@@ -219,6 +219,7 @@ fun ShareFormatPickerSheet(
                                     mode = MediaMode.VIDEO,
                                     quality = option.quality,
                                     embedMetadata = true,
+                                    embedThumbnail = true,
                                 )
                                 MediaMode.AUDIO -> DownloadRequest(
                                     url = url,
@@ -276,6 +277,7 @@ fun ShareFormatPickerSheet(
                                         mode = MediaMode.VIDEO,
                                         quality = option.quality,
                                         embedMetadata = true,
+                                        embedThumbnail = true,
                                     )
                                     MediaMode.AUDIO -> DownloadRequest(
                                         url = url,

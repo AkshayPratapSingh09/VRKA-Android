@@ -1,6 +1,8 @@
 package com.mvrk.vrka
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,13 +79,33 @@ internal fun ActiveDownloadStrip(
                 if (!job.thumbnailUrl.isNullOrBlank()) {
                     Box(
                         modifier = Modifier
-                            .size(width = 52.dp, height = 34.dp)
-                            .clip(RoundedCornerShape(8.dp)),
+                            .size(width = 60.dp, height = 34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(VrkaTokens.SurfaceInset)
+                            .border(BorderStroke(0.75.dp, VrkaTokens.BorderSubtle), RoundedCornerShape(8.dp)),
                     ) {
                         AsyncThumbnail(
                             url = job.thumbnailUrl,
                             modifier = Modifier.fillMaxSize(),
                         )
+                        if (!job.durationText.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(3.dp),
+                                color = Color(0xCC000000),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(2.dp),
+                            ) {
+                                Text(
+                                    text = job.durationText,
+                                    color = Color.White,
+                                    fontFamily = VrkaMonoFamily,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
                     }
                 } else {
                     Surface(

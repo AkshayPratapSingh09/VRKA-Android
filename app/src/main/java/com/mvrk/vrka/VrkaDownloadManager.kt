@@ -657,8 +657,16 @@ class VrkaDownloadManager(
 
     fun openOutput(uriText: String) {
         val uri = Uri.parse(uriText)
+        val job = _jobs.value.firstOrNull { it.outputUris.contains(uriText) }
+        val resolver = context.contentResolver
+        val mime = resolver.getType(uri) ?: publisher.nodeName(uriText)?.let { OutputPublisher.guessMimeType(it) } ?: "*/*"
+        val title = job?.title?.takeIf { it.isNotBlank() } ?: publisher.nodeName(uriText).orEmpty()
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            data = uri
+            setDataAndType(uri, mime)
+            if (title.isNotBlank()) {
+                putExtra(Intent.EXTRA_TITLE, title)
+                putExtra("title", title)
+            }
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         runCatching { context.startActivity(intent) }
@@ -666,14 +674,21 @@ class VrkaDownloadManager(
 
     fun shareOutput(uriText: String) {
         val uri = Uri.parse(uriText)
-        val intent = Intent.createChooser(
-            Intent(Intent.ACTION_SEND).apply {
-                type = context.contentResolver.getType(uri) ?: "*/*"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            },
-            "Share with",
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val job = _jobs.value.firstOrNull { it.outputUris.contains(uriText) }
+        val title = job?.title?.takeIf { it.isNotBlank() } ?: publisher.nodeName(uriText).orEmpty()
+        val mime = context.contentResolver.getType(uri) ?: "*/*"
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            if (title.isNotBlank()) {
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                putExtra(Intent.EXTRA_TITLE, title)
+            }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val intent = Intent.createChooser(sendIntent, "Share with").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         runCatching { context.startActivity(intent) }
     }
 
@@ -1009,7 +1024,8 @@ class VrkaDownloadManager(
                     line.contains("%(title)s", ignoreCase = true) ||
                     line.contains("%(uploader", ignoreCase = true) ||
                     line.contains("%(channel", ignoreCase = true) ||
-                    line.contains("%(thumbnail", ignoreCase = true)
+                    line.contains("%(thumbnail", ignoreCase = true) ||
+                    line.contains("%(duration", ignoreCase = true)
 
                 if (!isCommandLineEcho && (TRANSFER_STARTED_MARKERS.any { line.contains(it, ignoreCase = true) } || progress > 0f)) {
                     transferStarted = true
@@ -1027,6 +1043,13 @@ class VrkaDownloadManager(
                     val clean = ShareFormatExtractor.cleanAuthor(parsedUploader)
                     if (!clean.isNullOrBlank()) {
                         update(job.id, uploader = clean)
+                    }
+                }
+
+                if (!isCommandLineEcho && line.contains("__VRKA_DURATION__", ignoreCase = true)) {
+                    val parsedDuration = line.substringAfter("__VRKA_DURATION__").substringAfter("__vrka_duration__").trim()
+                    if (parsedDuration.isNotBlank() && parsedDuration != "NA" && parsedDuration != "null") {
+                        update(job.id, durationText = parsedDuration)
                     }
                 }
 
@@ -1170,17 +1193,37 @@ class VrkaDownloadManager(
             .sumOf { file -> runCatching { file.length() }.getOrDefault(0L) }
             .takeIf { it > 0L }
         if (isCancelled(job.id)) throw CancellationException("Download cancelled")
+
+        val freshJob = current(job.id) ?: job
+        var resolvedDuration = freshJob.durationText
+        if (resolvedDuration.isNullOrBlank()) {
+            val primaryMedia = outputs.firstOrNull { it.extension.lowercase() in VIDEO_EXTENSIONS || it.extension.lowercase() in AUDIO_EXTENSIONS }
+            if (primaryMedia != null) {
+                resolvedDuration = runCatching {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(primaryMedia.absolutePath)
+                        val ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                        if (ms != null && ms > 0) {
+                            ShareFormatExtractor.formatDuration((ms / 1000).toInt())
+                        } else null
+                    } finally {
+                        retriever.release()
+                    }
+                }.getOrNull()
+            }
+        }
+
         val published = mutableListOf<String>()
         try {
             outputs.forEachIndexed { index, file ->
                 if (isCancelled(job.id)) throw CancellationException("Download cancelled")
-                val outputName = preferredOutputName(job, file, index, outputs.size)
-                published += publisher.publish(file, outputName, destinationTreeUri = job.request.destinationTreeUri).toString()
+                val outputName = preferredOutputName(freshJob, file, index, outputs.size)
+                published += publisher.publish(file, outputName, destinationTreeUri = freshJob.request.destinationTreeUri).toString()
             }
         } catch (error: Throwable) {
             published.forEach { uri -> runCatching { publisher.delete(uri) } }
             throw error
-
         }
         val isOpus = job.request.mode == MediaMode.AUDIO && job.request.audioFormat == AudioFormat.OPUS
         val transcoded = isOpus && outputLines.any { it.contains("libopus", ignoreCase = true) || it.contains("Converting audio", ignoreCase = true) }
@@ -1203,6 +1246,7 @@ class VrkaDownloadManager(
             job.id,
             state = JobState.DONE,
             progress = 100f,
+            durationText = resolvedDuration,
             detail = doneDetail,
             downloadedBytes = finalBytes,
             totalBytes = finalBytes ?: 0L,
@@ -1319,16 +1363,16 @@ class VrkaDownloadManager(
                         requireAudioStreams(job, outputs)
                     }
                     val published = mutableListOf<String>()
+                    val freshJob = current(job.id) ?: job
                     try {
                         outputs.forEachIndexed { index, file ->
                             if (isCancelled(job.id)) throw CancellationException("Download cancelled")
-                            val outputName = preferredOutputName(job, file, index, outputs.size)
-                            published += publisher.publish(file, outputName, destinationTreeUri = job.request.destinationTreeUri).toString()
+                            val outputName = preferredOutputName(freshJob, file, index, outputs.size)
+                            published += publisher.publish(file, outputName, destinationTreeUri = freshJob.request.destinationTreeUri).toString()
                         }
                     } catch (error: Throwable) {
                         published.forEach { uri -> runCatching { publisher.delete(uri) } }
                         throw error
-
                     }
                     update(
                         job.id,
@@ -1515,10 +1559,11 @@ class VrkaDownloadManager(
     }
 
     private fun preferredOutputName(job: DownloadJob, file: File, index: Int, total: Int): String {
+        val currentJob = current(job.id) ?: job
         val fileNameStem = file.nameWithoutExtension.trim().takeIf {
             it.isNotBlank() && !it.equals("media", ignoreCase = true) && !it.startsWith("VRKA-", ignoreCase = true)
         }
-        val title = job.title
+        val title = currentJob.title
             .trim()
             .takeIf {
                 it.isNotBlank() &&
@@ -1527,10 +1572,10 @@ class VrkaDownloadManager(
                 !it.equals("Media Download", ignoreCase = true)
             }
             ?: fileNameStem
-        val host = runCatching { Uri.parse(job.request.url).host.orEmpty().removePrefix("www.") }
+        val host = runCatching { Uri.parse(currentJob.request.url).host.orEmpty().removePrefix("www.") }
             .getOrDefault("")
             .takeIf(String::isNotBlank)
-        val stem = title ?: host ?: "VRKA-${job.id.take(8)}"
+        val stem = title ?: host ?: "VRKA-${currentJob.id.take(8)}"
         val suffix = if (total > 1) " ${index + 1}" else ""
         val extension = file.extension
         return if (extension.isBlank()) stem + suffix else "$stem$suffix.$extension"
