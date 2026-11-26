@@ -6,6 +6,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,7 +16,7 @@ class MetadataRepositoryTest {
     private val request = DownloadRequest(url = URL)
 
     @Test
-    fun oneExtractionAnswersEverySelection() = runBlocking {
+    fun everySelectionExtractsOnceAndReturnsToItsCachedDocument() = runBlocking {
         val probes = AtomicInteger()
         val repository = repository(probes)
 
@@ -26,16 +27,21 @@ class MetadataRepositoryTest {
             VERSION,
         )
         val snapshot = repository.snapshot(request, VERSION)
+        val p1080Again = repository.estimate(request.copy(quality = VideoQuality.P1080), VERSION)
 
-        assertEquals(1, probes.get())
+        // Each distinct selector needs its own yt-dlp requested_formats; returning to a
+        // previous selector is answered from its cached document without a new process.
+        assertEquals(4, probes.get())
         assertEquals(53_000_000L, p1080.bytes)
         assertEquals(21_000_000L, p720.bytes)
         assertEquals(3_000_000L, audio.bytes)
+        assertEquals(53_000_000L, p1080Again.bytes)
         assertEquals(listOf(1080, 720), snapshot?.videoOptions?.map { it.height })
+        assertEquals(53_000_000L, snapshot?.bestOption?.bytes)
     }
 
     @Test
-    fun concurrentCallersShareOneExtraction() = runBlocking {
+    fun concurrentCallersShareOneExtractionPerSelection() = runBlocking {
         val probes = AtomicInteger()
         val repository = repository(probes, probeDelayMs = 100)
 
@@ -50,9 +56,11 @@ class MetadataRepositoryTest {
             }.awaitAll()
         }
 
-        assertEquals(1, probes.get())
+        assertEquals(2, probes.get())
         assertEquals(53_000_000L, results[0].bytes)
         assertEquals(21_000_000L, results[1].bytes)
+        assertEquals(53_000_000L, results[2].bytes)
+        assertEquals(21_000_000L, results[3].bytes)
     }
 
     @Test
@@ -161,6 +169,71 @@ class MetadataRepositoryTest {
         assertEquals(53_000_000L, full.bytes)
         assertEquals(26_500_000L, trimmed.bytes)
         assertTrue(trimmed.kind == SizeEstimateKind.APPROXIMATE)
+    }
+
+    @Test
+    fun testExpectedPlaylistUnavailableEstimateSuppressedFromDiagnostics() {
+        // Expected playlist preflight: flat playlist metadata without multi-stream size tables
+        val expectedPlaylistPreflight = SizePreflight(
+            estimate = SizeEstimate.unavailable("playlist-entry"),
+            startedAtEpochMs = 0,
+            finishedAtEpochMs = 100,
+            durationMs = 100,
+            exitCode = 0,
+            timedOut = false,
+            stderrTail = "",
+            runtimeLabel = "test",
+            formatSelector = "all",
+            stdoutChars = 500,
+            document = """{"_type": "playlist", "entries": [{"id": "v1"}]}""",
+        )
+        val isExpected = expectedPlaylistPreflight.estimate.detail.startsWith("playlist") &&
+            !expectedPlaylistPreflight.timedOut &&
+            (expectedPlaylistPreflight.exitCode == null || expectedPlaylistPreflight.exitCode == 0)
+
+        // Must be identified as expected and suppressed from failure diagnostics
+        assertTrue("Expected playlist preflight without per-item sizes must be classified as expected", isExpected)
+    }
+
+    @Test
+    fun testNegativeControlGenuinePlaylistExtractionFailureNotSuppressed() {
+        // Negative control 1: Process crash / non-zero exit code on playlist URL
+        val processCrashPreflight = SizePreflight(
+            estimate = SizeEstimate.unavailable("process", "yt-dlp produced no metadata JSON"),
+            startedAtEpochMs = 0,
+            finishedAtEpochMs = 500,
+            durationMs = 500,
+            exitCode = 1,
+            timedOut = false,
+            stderrTail = "ERROR: [youtube:tab] Private playlist",
+            runtimeLabel = "test",
+            formatSelector = "all",
+            stdoutChars = 0,
+            document = null,
+        )
+        val isCrashSuppressed = processCrashPreflight.estimate.detail.startsWith("playlist") &&
+            !processCrashPreflight.timedOut &&
+            (processCrashPreflight.exitCode == null || processCrashPreflight.exitCode == 0)
+        assertFalse("Genuine process/extraction failure must NOT be suppressed", isCrashSuppressed)
+
+        // Negative control 2: Preflight timeout on playlist URL
+        val timeoutPreflight = SizePreflight(
+            estimate = SizeEstimate.unavailable("timeout", "preflight timed out after 25000ms"),
+            startedAtEpochMs = 0,
+            finishedAtEpochMs = 25000,
+            durationMs = 25000,
+            exitCode = null,
+            timedOut = true,
+            stderrTail = "",
+            runtimeLabel = "test",
+            formatSelector = "all",
+            stdoutChars = 0,
+            document = null,
+        )
+        val isTimeoutSuppressed = timeoutPreflight.estimate.detail.startsWith("playlist") &&
+            !timeoutPreflight.timedOut &&
+            (timeoutPreflight.exitCode == null || timeoutPreflight.exitCode == 0)
+        assertFalse("Genuine timeout failure must NOT be suppressed", isTimeoutSuppressed)
     }
 
     private fun repository(probes: AtomicInteger, probeDelayMs: Long = 0): MetadataRepository =

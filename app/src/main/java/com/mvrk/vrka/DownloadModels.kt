@@ -1,6 +1,8 @@
 package com.mvrk.vrka
 
+import android.net.Uri
 import androidx.compose.runtime.Immutable
+import java.util.UUID
 
 internal const val INTERRUPTED_DOWNLOAD_ERROR =
     "Download was interrupted when Android stopped VRKA. Tap retry."
@@ -46,6 +48,13 @@ enum class JobState {
 enum class MediaMode(val label: String) {
     VIDEO("Video"),
     AUDIO("Audio"),
+}
+
+/** The stream currently being transferred for a merged video+audio selection. */
+enum class ActiveStream {
+    VIDEO,
+    AUDIO,
+    MEDIA,
 }
 
 enum class VideoQuality(val label: String, val height: Int?) {
@@ -117,10 +126,83 @@ data class DownloadRequest(
     val origin: String = "",
     val customHeaders: Map<String, String> = emptyMap(),
     val destinationTreeUri: String? = null,
+    val playlistGroupId: String? = null,
+    val playlistItemId: String? = null,
+    val playlistItemIndex: Int? = null,
+    val playlistItemCount: Int? = null,
     val resolvedMediaUrl: String? = null,
     val resolvedHeaders: Map<String, String> = emptyMap(),
     val resolvedHeadersOrigin: String = "",
 )
+
+@Immutable
+data class PlaylistItem(
+    val url: String,
+    val title: String,
+    val playlistItemIndex: Int,
+    val playlistItemCount: Int,
+    val playlistItemId: String = UUID.randomUUID().toString(),
+    val estimate: SizeEstimate? = null,
+)
+
+object PlaylistRouting {
+    fun isYouTubeHost(host: String?): Boolean {
+        if (host.isNullOrBlank()) return false
+        val cleanHost = host.lowercase().removePrefix("www.")
+        return cleanHost == "youtube.com" ||
+            cleanHost.endsWith(".youtube.com") ||
+            cleanHost == "youtu.be"
+    }
+
+    fun isPurePlaylistUrl(url: String): Boolean {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        if (!isYouTubeHost(uri.host)) return false
+        val path = uri.path.orEmpty()
+        val listId = uri.getQueryParameter("list")?.trim()
+        val hasValidList = !listId.isNullOrBlank() && listId.length >= 2
+        val hasVideo = uri.getQueryParameter("v")?.isNotBlank() == true
+        return path.contains("/playlist") && hasValidList && !hasVideo
+    }
+
+    fun isVideoWithPlaylistContext(url: String): Boolean {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        if (!isYouTubeHost(uri.host)) return false
+        val listId = uri.getQueryParameter("list")?.trim()
+        val hasValidList = !listId.isNullOrBlank() && listId.length >= 2
+        if (!hasValidList) return false
+
+        val host = uri.host?.lowercase().orEmpty().removePrefix("www.")
+        val path = uri.path.orEmpty()
+        val hasVideoParam = uri.getQueryParameter("v")?.isNotBlank() == true
+        val isYoutuBeVideo = host == "youtu.be" && uri.pathSegments.firstOrNull()?.isNotBlank() == true
+        val isShortsVideo = path.contains("/shorts/") && uri.pathSegments.lastOrNull()?.isNotBlank() == true
+        val isEmbedVideo = path.contains("/embed/") && uri.pathSegments.lastOrNull()?.isNotBlank() == true
+
+        return hasVideoParam || isYoutuBeVideo || isShortsVideo || isEmbedVideo
+    }
+
+    fun stripPlaylistContext(url: String): String {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return url
+        if (!isYouTubeHost(uri.host)) return url
+        if (uri.getQueryParameter("list") == null) return url
+        val builder = uri.buildUpon().clearQuery()
+        uri.queryParameterNames.forEach { param ->
+            if (param != "list" && param != "index") {
+                uri.getQueryParameters(param).forEach { value ->
+                    builder.appendQueryParameter(param, value)
+                }
+            }
+        }
+        return builder.build().toString()
+    }
+
+    fun extractPlaylistUrl(url: String): String? {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return null
+        if (!isYouTubeHost(uri.host)) return null
+        val listId = uri.getQueryParameter("list")?.trim()?.takeIf { it.length >= 2 } ?: return null
+        return "https://www.youtube.com/playlist?list=$listId"
+    }
+}
 
 /**
  * A confirmed request paired with the preflight estimate that was visible when the user
@@ -154,6 +236,11 @@ data class DownloadJob(
     val downloadedBytes: Long? = null,
     val reportedTotalBytes: Long? = null,
     val reportedTotalIsExact: Boolean = false,
+    // The active transfer scope. `progress`, downloadedBytes and reportedTotalBytes all
+    // describe this stream/item; they must never be mixed with a job-level aggregate.
+    val activeStream: ActiveStream? = null,
+    val playlistItemIndex: Int? = null,
+    val playlistItemCount: Int? = null,
     // Size of the published output as reported by the content provider. Only set after the
     // file exists in its final destination, so it never inherits an estimate.
     val actualFinalFileBytes: Long? = null,
@@ -172,21 +259,11 @@ data class DownloadJob(
     // died after this point is not auto-resumed because its outputs may already be published.
     val publishStarted: Boolean = false,
     val totalBytes: Long = 0L,
+    // Durable storage metadata. These are not part of the legacy JSON contract.
+    val recoveryRequired: Boolean = false,
+    val legacyVerification: String = "",
+    val playlistGroupId: String? = null,
 )
-
-enum class StreamSelectionState {
-    IDLE,
-    RESOLVING,
-    RESOLVED,
-    AWAITING_CONFIRMATION,
-    QUEUED,
-    STARTING,
-    DOWNLOADING,
-    MERGING,
-    COMPLETED,
-    FAILED,
-    CANCELLED;
-}
 
 @Immutable
 data class RuntimeStatus(

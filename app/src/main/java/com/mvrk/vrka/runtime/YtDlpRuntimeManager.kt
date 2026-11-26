@@ -37,11 +37,25 @@ data class YtDlpRuntimeState(
  * successfully; a locally computed checksum is treated as integrity metadata, never
  * as proof of publisher authenticity.
  */
-class YtDlpRuntimeManager(
+class YtDlpRuntimeManager internal constructor(
     context: Context,
     private val scope: CoroutineScope,
     private val transport: SecureComponentUpdater.HttpTransport = SecureComponentUpdater.DefaultHttpTransport(),
+    private val versionProbe: ((File) -> String?)? = null,
+    private val binaryApplier: ((File) -> Result<Unit>)? = null,
 ) {
+    constructor(
+        context: Context,
+        scope: CoroutineScope,
+        transport: SecureComponentUpdater.HttpTransport = SecureComponentUpdater.DefaultHttpTransport(),
+    ) : this(
+        context = context,
+        scope = scope,
+        transport = transport,
+        versionProbe = null,
+        binaryApplier = null,
+    )
+
     private val context = context.applicationContext
     private val store = YtDlpRuntimeStore(File(this.context.filesDir, STORE_FILE))
     private val customRoot = File(this.context.filesDir, RUNTIME_DIR)
@@ -66,7 +80,7 @@ class YtDlpRuntimeManager(
         val snapshot = _state.value.snapshot
         val runtime = snapshot.activeRuntime() ?: return stockBinary()
         val binary = binaryFor(runtime.id)
-        return if (binary.isFile) binary else stockBinary()
+        return if (binary.isFile && recordedRuntimeMatches(runtime, binary)) binary else stockBinary()
     }
 
     fun isCustomActive(): Boolean = _state.value.snapshot.activeRuntime() != null
@@ -124,9 +138,9 @@ class YtDlpRuntimeManager(
         val runtime = snapshot.activeRuntime()
         if (runtime == null) return applyBinary(stockBinary())
         val binary = binaryFor(runtime.id)
-        if (!binary.isFile) {
-            Log.w(TAG, "Active custom runtime ${runtime.id} is missing; reverting to stock")
-            saveSnapshot(snapshot.copy(activeKind = RuntimeKind.STOCK, activeId = null), "Custom runtime was missing; using stock yt-dlp.")
+        if (!binary.isFile || !recordedRuntimeMatches(runtime, binary)) {
+            Log.w(TAG, "Active custom runtime ${runtime.id} is missing or changed; reverting to stock")
+            saveSnapshot(snapshot.copy(activeKind = RuntimeKind.STOCK, activeId = null), "Custom runtime was missing or changed; using stock yt-dlp.")
             return applyBinary(stockBinary())
         }
         return applyBinary(binary)
@@ -146,6 +160,11 @@ class YtDlpRuntimeManager(
             val binary = binaryFor(id)
             if (!binary.isFile) {
                 return@synchronizedActivation Result.failure(IllegalStateException("Custom runtime binary is missing. Reinstall it."))
+            }
+            if (runtime.verifiedAt <= 0L || !recordedRuntimeMatches(runtime, binary)) {
+                return@synchronizedActivation Result.failure(
+                    IllegalStateException("Custom runtime failed its recorded SHA-256 verification. Reinstall it before activation."),
+                )
             }
             val applied = applyBinary(binary)
             applied.onSuccess {
@@ -167,9 +186,13 @@ class YtDlpRuntimeManager(
         }
         try {
             val repo = CustomRuntimeSource.normalizeRepo(repoInput)
-                ?: return@withContext Result.failure(IllegalArgumentException("Enter a GitHub repository as owner/repo."))
+                ?: return@withContext failOperation(
+                    "Enter a GitHub repository as owner/repo.",
+                    IllegalArgumentException("Enter a GitHub repository as owner/repo."),
+                )
             if (repo in UPSTREAM_REPOS) {
-                return@withContext Result.failure(
+                return@withContext failOperation(
+                    "This repository is managed as the stock runtime. Choose a custom fork.",
                     IllegalArgumentException("This repository is managed as the stock runtime. Choose a custom fork."),
                 )
             }
@@ -177,7 +200,11 @@ class YtDlpRuntimeManager(
             val candidate = fetchCandidate(repo)
             val snapshot = state.value.snapshot
             val existing = snapshot.runtimes.firstOrNull { it.repo == repo }
-            if (existing != null && existing.tag == candidate.tag && binaryFor(existing.id).isFile) {
+            if (existing != null &&
+                existing.tag == candidate.tag &&
+                binaryFor(existing.id).isFile &&
+                recordedRuntimeMatches(existing, binaryFor(existing.id))
+            ) {
                 publishWorking(false, "${candidate.tag} is already installed.")
                 return@withContext Result.success("${candidate.tag} is already installed.")
             }
@@ -192,15 +219,18 @@ class YtDlpRuntimeManager(
             saveSnapshot(updated, "")
             publishWorking(true, "Verifying activation")
             val activation = runCatching {
-                YoutubeDL.getInstance().init(context)
+                if (binaryApplier == null) {
+                    YoutubeDL.getInstance().init(context)
+                }
                 applyBinary(binaryFor(id)).getOrThrow()
             }
             if (activation.isFailure) {
                 saveSnapshot(updated.copy(activeKind = RuntimeKind.STOCK, activeId = null), "")
                 notifyActiveChanged()
-                return@withContext Result.failure(
-                    IllegalStateException("Installed ${candidate.tag}, but activation failed: ${activation.exceptionOrNull()?.message.orEmpty()}"),
-                )
+                val failureMessage =
+                    "Installed ${candidate.tag}, but activation failed: ${activation.exceptionOrNull()?.message.orEmpty()}"
+                publishWorking(false, failureMessage)
+                return@withContext Result.failure(IllegalStateException(failureMessage))
             }
             notifyActiveChanged()
             publishWorking(false, "Custom runtime ${candidate.tag} installed and active.")
@@ -224,10 +254,17 @@ class YtDlpRuntimeManager(
         try {
             val snapshot = state.value.snapshot
             val existing = snapshot.runtimes.firstOrNull { it.id == id }
-                ?: return@withContext Result.failure(IllegalArgumentException("Custom runtime not found."))
+                ?: return@withContext failOperation(
+                    "Custom runtime not found.",
+                    IllegalArgumentException("Custom runtime not found."),
+                )
             publishWorking(true, "Checking releases for ${existing.repo}")
             val candidate = fetchCandidate(existing.repo)
-            if (candidate.tag == existing.tag && binaryFor(id).isFile) {
+            val existingBinary = binaryFor(id)
+            if (candidate.tag == existing.tag &&
+                existingBinary.isFile &&
+                recordedRuntimeMatches(existing, existingBinary)
+            ) {
                 publishWorking(false, "${existing.repo} is up to date (${existing.tag}).")
                 return@withContext Result.success("${existing.repo} is up to date (${existing.tag}).")
             }
@@ -240,8 +277,8 @@ class YtDlpRuntimeManager(
             _state.value = _state.value.copy(updateTags = _state.value.updateTags - id)
             if (updated.activeRuntime()?.id == id) {
                 applyBinary(binaryFor(id)).onFailure { error ->
-                    return@withContext Result.failure(
-                        IllegalStateException("Updated runtime could not be activated: ${error.message.orEmpty()}"),
+                    return@withContext failOperation(
+                        "Updated runtime could not be activated: ${error.message.orEmpty()}",
                     )
                 }
                 notifyActiveChanged()
@@ -312,6 +349,7 @@ class YtDlpRuntimeManager(
      * means the candidate must not be installed.
      */
     internal fun probeVersion(binary: File): String? {
+        versionProbe?.let { return it(binary) }
         val python = File(context.applicationInfo.nativeLibraryDir, "libpython.so")
         if (!python.isFile) {
             Log.w(TAG, "Bundled python missing; cannot verify custom runtime")
@@ -433,11 +471,23 @@ class YtDlpRuntimeManager(
         }
     }
 
-    private fun applyBinary(binary: File): Result<Unit> = runCatching {
-        if (!binary.isFile) error("Runtime binary is missing.")
-        val field = YoutubeDL::class.java.getDeclaredField("ytdlpPath")
-        field.isAccessible = true
-        field.set(null, binary)
+    private fun recordedRuntimeMatches(runtime: CustomRuntime, binary: File): Boolean {
+        if (runtime.sha256.length != 64 || runtime.verifiedAt <= 0L) return false
+        val actual = runCatching {
+            MessageDigest.getInstance("SHA-256").digest(binary.readBytes())
+                .joinToString("") { "%02x".format(it) }
+        }.getOrNull() ?: return false
+        return actual.equals(runtime.sha256, ignoreCase = true)
+    }
+
+    private fun applyBinary(binary: File): Result<Unit> {
+        binaryApplier?.let { return it(binary) }
+        return runCatching {
+            if (!binary.isFile) error("Runtime binary is missing.")
+            val field = YoutubeDL::class.java.getDeclaredField("ytdlpPath")
+            field.isAccessible = true
+            field.set(null, binary)
+        }
     }
 
     private fun synchronizedActivation(block: () -> Result<Unit>): Result<Unit> {
@@ -476,6 +526,14 @@ class YtDlpRuntimeManager(
 
     private fun publishWorking(working: Boolean, message: String) {
         _state.value = _state.value.copy(working = working, message = message)
+    }
+
+    private fun failOperation(
+        message: String,
+        error: Throwable = IllegalStateException(message),
+    ): Result<String> {
+        publishWorking(false, message)
+        return Result.failure(error)
     }
 
     private fun saveSnapshot(snapshot: RuntimeSnapshot, message: String) {

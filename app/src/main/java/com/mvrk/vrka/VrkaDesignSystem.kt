@@ -1,13 +1,14 @@
 package com.mvrk.vrka
 
-import android.content.Context
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.res.stringResource
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -16,7 +17,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,7 +24,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -38,6 +37,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -52,8 +55,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -65,17 +66,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -84,7 +82,6 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -94,30 +91,29 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalViewConfiguration
-import com.mvrk.vrka.ui.backdrop.Backdrop
-import com.mvrk.vrka.ui.backdrop.BackdropEffectScope
-import com.mvrk.vrka.ui.backdrop.backdrops.layerBackdrop
-import com.mvrk.vrka.ui.backdrop.backdrops.rememberLayerBackdrop
 import com.mvrk.vrka.ui.backdrop.drawBackdrop
-import com.mvrk.vrka.ui.backdrop.isRuntimeShaderSupported
 import com.mvrk.vrka.ui.backdrop.effects.blur
-import com.mvrk.vrka.ui.backdrop.effects.lens
 import com.mvrk.vrka.ui.backdrop.highlight.Highlight
-import com.mvrk.vrka.ui.backdrop.highlight.HighlightStyle
 import com.mvrk.vrka.ui.backdrop.isRenderEffectSupported
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 
 object VrkaTokens {
     // Surfaces
@@ -654,39 +650,24 @@ fun VrkaSectionContainer(
     }
 }
 
-// Reference geometry from the v5.0.2 navigation bar (commit fd12ad5): 64dp bar,
-// 54dp resting pill, 32dp radii. The pill radius equals half the resting height, so
-// the pill is a true capsule and the pressed lens stays concentric instead of
-// turning into a rounded square when it grows.
+// 64dp bar with 32dp radii, the pill inset 4dp all round to a 56dp capsule: BitChord's
+// proportions, on the height this app's screens already leave room for.
 val NAV_BAR_HEIGHT = 64.dp
 val NAV_BAR_CORNER_RADIUS = 32.dp
 val NAV_BAR_HORIZONTAL_MARGIN = 20.dp
 val NAV_BAR_MAX_WIDTH = 600.dp
 
-// MornyeSelectionPill padding: 6dp horizontal, 5dp vertical inside the 64dp bar.
-val NAV_TAB_INSET_HORIZONTAL = 6.dp
-val NAV_TAB_INSET_VERTICAL = 5.dp
-val NAV_INDICATOR_HEIGHT = NAV_BAR_HEIGHT - (NAV_TAB_INSET_VERTICAL * 2) // 54.dp
-val NAV_INDICATOR_CORNER_RADIUS = NAV_BAR_CORNER_RADIUS // 32.dp
-// Keep the label inside the pill with real clearance: the pill is inset 6dp per side,
-// the content is padded 8dp, so label glyphs never touch the pill edge.
+val NAV_TAB_INSET_HORIZONTAL = 4.dp
+val NAV_TAB_INSET_VERTICAL = 4.dp
+val NAV_INDICATOR_HEIGHT = NAV_BAR_HEIGHT - (NAV_TAB_INSET_VERTICAL * 2) // 56.dp
+val NAV_INDICATOR_CORNER_RADIUS = NAV_INDICATOR_HEIGHT / 2 // 28.dp
+// Keep the label inside the pill with real clearance, so label glyphs never touch its edge.
 internal val NAV_ITEM_HORIZONTAL_CONTENT_PADDING = 8.dp
 internal val NAV_LABEL_FONT_SIZE = 10.sp
 internal val NAV_LABEL_LINE_HEIGHT = 12.sp
 
-// MornyeSelectionPill defaults: _heldWidthGrowth / _heldHeightGrowth.
-const val NAV_PRESS_WIDTH_GROWTH = 0.28f
-const val NAV_PRESS_HEIGHT_GROWTH = 0.24f
-
 internal fun navSelectedIndex(position: Float, lastIndex: Int): Int =
     if (lastIndex < 0) 0 else position.roundToInt().coerceIn(0, lastIndex)
-
-internal fun navItemFocus(position: Float, index: Int): Float =
-    (1f - kotlin.math.abs(position - index)).coerceIn(0f, 1f)
-
-// Mornye curves: Curves.easeOutCubic / Curves.easeInCubic.
-internal val NAV_EASE_OUT_CUBIC = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)
-internal val NAV_EASE_IN_CUBIC = CubicBezierEasing(0.55f, 0.055f, 0.675f, 0.19f)
 
 internal data class NavItemMeasuredBounds(
     val slotLeftPx: Float = 0f,
@@ -724,339 +705,142 @@ internal fun calculateNavIndicatorBounds(
     )
 }
 
-internal data class NavPressLensBounds(
-    val leftPx: Float,
-    val topPx: Float,
-    val widthPx: Float,
-    val heightPx: Float,
-)
+/** BitChord's tab spring: one soft pass beyond the mark and done. */
+private val NavIconSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 320f)
 
-/**
- * Mornye grows the held capsule by 28% horizontally and 24% vertically around
- * its slot while the finger is down. The bar clips the result, so the height is
- * bounded by the capsule while the horizontal center stays on the slot.
- */
-internal fun calculateNavPressLensBounds(
-    indicator: NavIndicatorBounds,
-    pressProgress: Float,
-    containerHeightPx: Float,
-    restingHeightPx: Float,
-): NavPressLensBounds {
-    val progress = pressProgress.coerceIn(0f, 1f)
-    val width = (indicator.widthPx * (1f + NAV_PRESS_WIDTH_GROWTH * progress)).coerceAtLeast(0f)
-    val rawHeight = (restingHeightPx * (1f + NAV_PRESS_HEIGHT_GROWTH * progress)).coerceAtLeast(0f)
-    val height = rawHeight.coerceAtMost(containerHeightPx.coerceAtLeast(0f))
-    return NavPressLensBounds(
-        leftPx = indicator.leftPx + (indicator.widthPx - width) / 2f,
-        topPx = (containerHeightPx - height) / 2f,
-        widthPx = width,
-        heightPx = height,
-    )
-}
-
-/**
- * The held lens requires a backdrop to sample, render-effect support, the lens
- * shader, and permission to animate; high-contrast and reduced-motion users get
- * the plain resting capsule instead.
- */
-internal fun shouldEnableNavPressLens(
-    hasBackdrop: Boolean,
-    renderEffectSupported: Boolean,
-    shaderSupported: Boolean,
-    reduceMotion: Boolean,
-    highContrast: Boolean,
-): Boolean = hasBackdrop && renderEffectSupported && shaderSupported &&
-    !reduceMotion && !highContrast
-
-private fun isHighContrastEnabled(context: Context): Boolean = runCatching {
-    android.provider.Settings.Secure.getInt(
-        context.contentResolver,
-        "high_text_contrast_enabled",
-        0,
-    ) != 0
-}.getOrDefault(false)
-
-internal const val NAV_PAGER_SYNC_EPSILON = 0.015f
-internal const val NAV_PRESS_DURATION_MS = 240
-
-/**
- * After a drag release the pager reports its old position for a frame or two before
- * the scroll animation starts. Such a sample is stale: it is still at the release
- * point while the pending target is elsewhere. Ignoring it keeps the pill from
- * snapping backwards; every later sample flows through untouched.
- */
-internal fun navPagerSampleIsStale(
-    position: Float?,
-    waitingFrom: Float?,
-    pendingTarget: Int,
-): Boolean {
-    if (position == null || waitingFrom == null || pendingTarget < 0) return false
-    return kotlin.math.abs(position - waitingFrom) < NAV_PAGER_SYNC_EPSILON &&
-        kotlin.math.abs(position - pendingTarget.toFloat()) >= NAV_PAGER_SYNC_EPSILON
-}
-
-/** Mornye contracts over the elapsed fraction of the hold, never a fixed duration. */
-internal fun navPressReleaseDurationMs(progress: Float): Int =
-    (NAV_PRESS_DURATION_MS * progress.coerceIn(0f, 1f)).roundToInt()
-        .coerceIn(1, NAV_PRESS_DURATION_MS)
-
-/** Mutable bookkeeping for the pager sync, deliberately outside snapshot state so
- *  writing it never recomposes the bar. Only the effect coroutine touches it. */
-private class NavPendingPagerSync {
-    var from: Float? = null
-    var target: Int = -1
-
-    fun clear() {
-        from = null
-        target = -1
-    }
-}
-
-
-val NAV_ACTIVE_DARK = COLOR_WHITE
-val NAV_ACTIVE_LIGHT = COLOR_ONYX
-val NAV_UNSELECTED_DARK = Color(0xFF888B98)
-val NAV_UNSELECTED_LIGHT = Color(0xFF6B6E7A)
+/** How far the lifted pill's soft shadow reaches, and the rings it is drawn in. */
+private val NAV_PILL_SHADOW_REACH = 12.dp
+private const val NAV_PILL_SHADOW_RINGS = 6
 
 @Composable
 fun VrkaFloatingNavBar(
     selectedDestination: VrkaDestination,
     onDestinationSelected: (VrkaDestination) -> Unit,
+    // Only read in effects and gestures, so a swipe invalidates draw and never
+    // recomposes the bar or its backdrop element.
+    pagerState: PagerState,
     modifier: Modifier = Modifier,
-    pagerPosition: Float? = null,
-    // Pull-based source of the live pager coordinate. A lambda rather than a Float keeps
-    // the caller from reading pager state in composition, so a swipe only invalidates
-    // draw/layout and never recomposes the bar or its backdrop element.
-    pagerPositionProvider: (() -> Float)? = null,
 ) {
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val viewConfiguration = LocalViewConfiguration.current
     val colors = LocalVrkaColors.current
     val backdrop = LocalAppBackdrop.current
-    val context = LocalContext.current
     val destinations = remember { VrkaDestination.entries }
     val selectedIndex = destinations.indexOf(selectedDestination).coerceAtLeast(0)
     val coroutineScope = rememberCoroutineScope()
     val latestSelectedIndex by rememberUpdatedState(selectedIndex)
-    val latestPagerPositionProvider by rememberUpdatedState(pagerPositionProvider)
     val latestOnDestinationSelected by rememberUpdatedState(onDestinationSelected)
-    // Animator scale 0 is Android's reduced-motion switch. Like Mornye, the held lens
-    // stays off entirely and the pill jumps between slots instead of animating.
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // Animator scale 0 is Android's reduced-motion switch: the pill jumps between
+    // slots instead of lifting and travelling.
     val reduceMotion = !android.animation.ValueAnimator.areAnimatorsEnabled()
-    val highContrast = remember(context) { isHighContrastEnabled(context) }
-    val pressLensEnabled = shouldEnableNavPressLens(
-        hasBackdrop = backdrop != null,
-        renderEffectSupported = isRenderEffectSupported(),
-        shaderSupported = isRuntimeShaderSupported(),
-        reduceMotion = reduceMotion,
-        highContrast = highContrast,
-    )
-    // Records the composed bar (glass capsule + icons) once per draw budget so the
-    // pressed lens can refract the icons as well as the page, like Mornye's
-    // MornyeSelectionPill lens.
-    val barBackdrop = rememberLayerBackdrop()
+    val isLight = colors.isLight
 
-    val capsuleBorderBrush = remember(colors.isLight) {
-        if (colors.isLight) {
-            Brush.verticalGradient(
-                listOf(
-                    Color(0x2217181C),
-                    Color(0x0C17181C),
-                    Color(0x1817181C),
-                ),
-            )
-        } else {
-            Brush.verticalGradient(
-                listOf(
-                    Color(0x4097E7BA),
-                    Color(0x1AFFFFFF),
-                    Color(0x0F17181C),
-                ),
-            )
-        }
-    }
+    val motion = remember { NavPillMotion(coroutineScope, selectedIndex) }
+    motion.reduceMotion = reduceMotion
 
-    val puckTintColor = if (colors.isLight) Color(0xFFE4F8ED) else Color(0xFF1B2B22)
-    val ambientShadowPaint = remember(colors.isLight, density) {
-        val shadowAlpha = if (colors.isLight) 0x18 else 0x2A
+    val ambientShadowPaint = remember(density) {
         android.graphics.Paint().apply {
-            color = android.graphics.Color.argb(shadowAlpha, 0x00, 0x00, 0x00)
+            color = android.graphics.Color.argb(0x1A, 0x00, 0x00, 0x00)
             isAntiAlias = true
             style = android.graphics.Paint.Style.FILL
             maskFilter = android.graphics.BlurMaskFilter(
-                with(density) { 10.dp.toPx() },
+                with(density) { 24.dp.toPx() },
                 android.graphics.BlurMaskFilter.Blur.NORMAL,
             )
         }
     }
 
-    var isDragging by remember { mutableStateOf(false) }
-    var dragPosition by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
-    val indicatorPosition = remember { Animatable(selectedIndex.toFloat()) }
-    val pendingPagerSync = remember { NavPendingPagerSync() }
     var itemBounds by remember { mutableStateOf(List(destinations.size) { NavItemMeasuredBounds() }) }
-    var pressedSlotIndex by remember { mutableIntStateOf(selectedIndex) }
-    val pressProgress = remember { Animatable(0f) }
 
-    val activeProvider = pagerPositionProvider ?: pagerPosition?.let { { it } }
-
-    // Press in/out run on the composition scope straight from the gesture instead of
-    // a LaunchedEffect keyed on a press flag: that flag was snapshot state read in
-    // composition, so every touch recomposed the whole bar twice for nothing.
-    val pressLensIn: () -> Unit = remember(coroutineScope) {
-        {
-            coroutineScope.launch {
-                pressProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = NAV_PRESS_DURATION_MS, easing = NAV_EASE_OUT_CUBIC),
-                )
+    LaunchedEffect(pagerState) {
+        launch {
+            pagerState.interactionSource.interactions.collect { interaction ->
+                if (interaction is DragInteraction.Start) motion.pagerGrabbed()
             }
-        }
-    }
-    val pressLensOut: () -> Unit = remember(coroutineScope) {
-        {
-            coroutineScope.launch {
-                // Mornye reverses with easeInCubic over the remaining fraction of the
-                // hold animation, so releasing early shortens the contraction.
-                pressProgress.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(
-                        durationMillis = navPressReleaseDurationMs(pressProgress.value),
-                        easing = NAV_EASE_IN_CUBIC,
-                    ),
-                )
-            }
-        }
-    }
-
-    LaunchedEffect(pressLensEnabled) {
-        if (!pressLensEnabled) pressProgress.snapTo(0f)
-    }
-
-    LaunchedEffect(activeProvider, selectedIndex) {
-        val provider = activeProvider
-        if (provider == null) {
-            indicatorPosition.animateTo(
-                targetValue = selectedIndex.toFloat().coerceIn(0f, destinations.lastIndex.toFloat()),
-                animationSpec = tween(durationMillis = 220, easing = NAV_EASE_OUT_CUBIC),
-            )
-            return@LaunchedEffect
         }
         // collected in a coroutine so pager motion is never a composition read
-        snapshotFlow { provider() to isDragging }
+        snapshotFlow {
+            (pagerState.currentPage + pagerState.currentPageOffsetFraction) to pagerState.isScrollInProgress
+        }
             .distinctUntilChanged()
-            .collect { (rawPosition, dragging) ->
-                if (dragging) return@collect
-                val target = rawPosition.coerceIn(0f, destinations.lastIndex.toFloat())
-                if (navPagerSampleIsStale(target, pendingPagerSync.from, pendingPagerSync.target)) {
-                    return@collect
-                }
-                pendingPagerSync.clear()
-                indicatorPosition.snapTo(target)
+            .collect { (position, scrolling) ->
+                motion.followPager(
+                    pagerPosition = position.coerceIn(0f, destinations.lastIndex.toFloat()),
+                    pagerScrolling = scrolling,
+                )
             }
     }
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .widthIn(max = NAV_BAR_MAX_WIDTH)
             .fillMaxWidth()
             .height(NAV_BAR_HEIGHT)
             .padding(horizontal = NAV_BAR_HORIZONTAL_MARGIN),
     ) {
-        val capsuleWidthPx = constraints.maxWidth.toFloat()
-        val capsuleHeightPx = constraints.maxHeight.toFloat()
-        val measuredWidths = itemBounds.map { it.slotWidthPx }.filter { it > 0f }
-        val slotWidthPx = measuredWidths.takeIf { it.size == destinations.size }
-            ?.average()?.toFloat() ?: if (destinations.isNotEmpty()) capsuleWidthPx / destinations.size else 0f
-        val insetPx = with(density) { NAV_TAB_INSET_HORIZONTAL.toPx() }
-        val restingHeightPx = with(density) { NAV_INDICATOR_HEIGHT.toPx() }
-        val pillCornerRadiusPx = with(density) { NAV_INDICATOR_CORNER_RADIUS.toPx() }
+        val slotWidthPx = itemBounds.firstOrNull()?.slotWidthPx ?: 0f
+        motion.stepDp = slotWidthPx / density.density
         val measuredBoundsReady = itemBounds.size == destinations.size && itemBounds.all {
             it.slotWidthPx > 0f
         }
         val barCornerRadiusPx = with(density) { NAV_BAR_CORNER_RADIUS.toPx() }
         val barShape = RoundedCornerShape(NAV_BAR_CORNER_RADIUS)
-        // Continuous position is only read in draw and graphics-layer phases, so pager
-        // animation and drag frames invalidate drawing instead of recomposing the bar.
-        val positionProvider = remember {
-            { if (isDragging) dragPosition else indicatorPosition.value }
-        }
-        val lensVisible by remember(pressLensEnabled) {
-            derivedStateOf { pressLensEnabled && pressProgress.value > 0f }
-        }
-        val frozenRecording = remember(pressLensEnabled) { { !lensVisible } }
-        val pillColor = MaterialTheme.colorScheme.onSurface
-        val pillFillAlpha = if (colors.isLight) 0.08f else 0.12f
-        val isLight = colors.isLight
+        val positionProvider = remember(motion) { { motion.position } }
 
         // Everything below is remembered: the backdrop element compares its lambdas by
         // identity and treats a new one as a changed capture. A fresh lambda on every
         // recomposition (a tab switch, a theme toggle) made the glass re-sample and
-        // re-run blur + lens even though nothing about it had changed.
+        // re-run its blur even though nothing about it had changed.
         val ambientShadowDraw: DrawScope.() -> Unit = remember(ambientShadowPaint, barCornerRadiusPx) {
             {
-                drawIntoCanvas { canvas ->
-                    val lift = 2.dp.toPx()
-                    canvas.nativeCanvas.drawRoundRect(
-                        0f,
-                        lift,
-                        size.width,
-                        size.height + lift,
-                        barCornerRadiusPx,
-                        barCornerRadiusPx,
-                        ambientShadowPaint,
-                    )
+                val outline = Path().apply {
+                    addRoundRect(RoundRect(size.toRect(), CornerRadius(barCornerRadiusPx)))
+                }
+                // Outside the capsule only, so the shadow never greys the frost it sits under.
+                clipPath(outline, clipOp = ClipOp.Difference) {
+                    drawIntoCanvas { canvas ->
+                        val lift = 4.dp.toPx()
+                        canvas.nativeCanvas.drawRoundRect(
+                            0f,
+                            lift,
+                            size.width,
+                            size.height + lift,
+                            barCornerRadiusPx,
+                            barCornerRadiusPx,
+                            ambientShadowPaint,
+                        )
+                    }
                 }
             }
         }
-        val capsuleScaleLayer: GraphicsLayerScope.() -> Unit = remember {
-            {
-                val p = pressProgress.value
-                scaleX = 1f + 0.025f * p
-                scaleY = 1f + 0.06f * p
-            }
+        val barSheen = remember(isLight) {
+            Brush.verticalGradient(
+                0f to Color.White.copy(alpha = if (isLight) 0.22f else 0.07f),
+                0.55f to Color.Transparent,
+            )
         }
-        val capsuleAppearance: Modifier = remember(backdrop, barShape, isLight, density) {
+        val capsuleAppearance: Modifier = remember(backdrop, barShape, isLight, density, barSheen) {
             when {
                 backdrop != null && isRenderEffectSupported() -> Modifier.drawBackdrop(
                     backdrop = backdrop,
                     shape = { barShape },
                     effects = {
-                        // Mornye's clear glass: clarity 0.75 -> sigma 6,
-                        // refractionDepth 0.45, dispersion 0.99.
+                        // Frost only: a blur over the page, with no lens or refraction.
                         blur(with(density) { (6.dp * 0.75f).toPx() })
-                        if (isRuntimeShaderSupported()) {
-                            lens(
-                                refractionHeight = with(density) { (20.dp * 0.75f).toPx() },
-                                refractionAmount = with(density) {
-                                    (20.dp * 0.45f * 0.75f).toPx()
-                                },
-                                magnification = 1.17f,
-                                depthEffect = true,
-                                chromaticAberration = true,
-                            )
-                        }
                     },
-                    highlight = {
-                        Highlight(
-                            width = 0.9.dp,
-                            style = HighlightStyle.Default(
-                                color = Color.White.copy(alpha = if (isLight) 0.12f else 0.25f),
-                                angle = 0f,
-                            ),
-                        )
-                    },
+                    // Liquid glass's rim: a hairline lit from two opposite corners.
+                    highlight = { Highlight.Default },
                     shadow = null,
                     onDrawSurface = {
-                        // navigationOpacity 0.49 light / 0.36 dark, compounded
-                        // the same way as MornyeGlass.build.
                         val veilColor = if (isLight) {
                             Color(0xFFF7F6FA).copy(alpha = 0.53f)
                         } else {
                             Color(0xFF13121A).copy(alpha = 0.54f)
                         }
                         drawRect(color = veilColor)
+                        drawRect(brush = barSheen)
                     },
                     backdropScale = 0.75f,
                 )
@@ -1064,6 +848,7 @@ fun VrkaFloatingNavBar(
                 else -> Modifier.background(Color(0xFF13121A).copy(alpha = 0.68f), barShape)
             }
         }
+        val edgeColor = if (isLight) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.10f)
 
         // Outer soft ambient shadow
         Box(
@@ -1072,77 +857,33 @@ fun VrkaFloatingNavBar(
                 .drawBehind(ambientShadowDraw),
         )
 
-        // The composed bar is recorded once per draw budget. The held lens below
-        // samples this layer so it refracts the icons as well as the page.
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                // Only record the bar while the held lens can actually sample it. When the
-                // lens is hidden the tree draws live and no capture is produced, so pager
-                // motion and pill animation cannot force a full-subtree record every frame.
-                .then(
-                    if (pressLensEnabled) {
-                        Modifier.layerBackdrop(barBackdrop, frozen = frozenRecording)
-                    } else {
-                        Modifier
-                    },
-                )
-                .pointerInput(slotWidthPx, destinations.size, pressLensEnabled) {
+                .pointerInput(slotWidthPx, destinations.size, isRtl) {
                     if (slotWidthPx <= 0f) return@pointerInput
+                    // In tab order, whichever way the row runs.
+                    val direction = if (isRtl) -1f else 1f
                     awaitEachGesture {
+                        var holding = false
                         try {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             var isDrag = false
-                            val basePos = if (isDragging) dragPosition else indicatorPosition.value
+                            val basePos = motion.position
                             var lastHaptic = basePos.roundToInt().coerceIn(0, destinations.lastIndex)
-
-                            if (pressLensEnabled) {
-                                val slot = itemBounds.indexOfFirst { bounds ->
-                                    bounds.slotWidthPx > 0f &&
-                                        down.position.x >= bounds.slotLeftPx &&
-                                        down.position.x < bounds.slotLeftPx + bounds.slotWidthPx
-                                }
-                                pressedSlotIndex = if (slot >= 0) {
-                                    slot
-                                } else {
-                                    (down.position.x / slotWidthPx).toInt()
-                                        .coerceIn(0, destinations.lastIndex)
-                                }
-                                pressLensIn()
-                            }
 
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                val shift = (change.position.x - down.position.x) * direction / slotWidthPx
                                 if (!change.pressed) {
-                                    if (pressLensEnabled) pressLensOut()
                                     if (isDrag) {
                                         change.consume()
-                                        val shift = (change.position.x - down.position.x) / slotWidthPx
                                         val targetIndex = (basePos + shift).roundToInt().coerceIn(0, destinations.lastIndex)
-                                        val targetDest = destinations[targetIndex]
-                                        val releasePosition = dragPosition
-                                        val releasedFrom = latestPagerPositionProvider?.invoke()
+                                        holding = false
+                                        motion.release(targetIndex)
                                         if (targetIndex != latestSelectedIndex) {
-                                            // Recorded before isDragging flips, so the pager
-                                            // sync sees the pending target on its first sample.
-                                            pendingPagerSync.from = releasedFrom
-                                            pendingPagerSync.target = if (releasedFrom == null) -1 else targetIndex
-                                        }
-                                        coroutineScope.launch {
-                                            indicatorPosition.snapTo(releasePosition)
-                                            isDragging = false
-                                            if (targetIndex != latestSelectedIndex) {
-                                                latestOnDestinationSelected(targetDest)
-                                            } else {
-                                                indicatorPosition.animateTo(
-                                                    targetValue = targetIndex.toFloat(),
-                                                    animationSpec = tween(
-                                                        durationMillis = 220,
-                                                        easing = NAV_EASE_OUT_CUBIC,
-                                                    ),
-                                                )
-                                            }
+                                            latestOnDestinationSelected(destinations[targetIndex])
                                         }
                                         if (targetIndex != lastHaptic) {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1154,17 +895,16 @@ fun VrkaFloatingNavBar(
                                 val dx = change.position.x - down.position.x
                                 if (!isDrag && kotlin.math.abs(dx) > viewConfiguration.touchSlop) {
                                     isDrag = true
-                                    dragPosition = basePos
-                                    isDragging = true
+                                    holding = true
+                                    motion.startDrag()
                                 }
 
                                 if (isDrag) {
                                     change.consume()
-                                    val newPosition = (basePos + (dx / slotWidthPx))
+                                    val newPosition = (basePos + shift)
                                         .coerceIn(0f, destinations.lastIndex.toFloat())
-                                    dragPosition = newPosition
+                                    motion.dragTo(newPosition)
                                     val currentTab = newPosition.roundToInt().coerceIn(0, destinations.lastIndex)
-                                    pressedSlotIndex = currentTab
                                     if (currentTab != lastHaptic) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         lastHaptic = currentTab
@@ -1172,245 +912,175 @@ fun VrkaFloatingNavBar(
                                 }
                             }
                         } finally {
-                            if (pressLensEnabled) pressLensOut()
+                            if (holding) motion.release(latestSelectedIndex)
                         }
                     }
                 },
         ) {
-            // Glass capsule. The press scale touches only the glass, never the icons.
+            // Frosted capsule.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer(capsuleScaleLayer)
                     .then(capsuleAppearance)
                     .border(
-                        width = 1.dp,
-                        brush = capsuleBorderBrush,
+                        width = 0.5.dp,
+                        color = edgeColor,
                         shape = barShape,
                     ),
             )
 
-            // Resting selection capsule: neutral translucent fill, hairline outline
-            // and 1dp shadow, fading into the held lens on press. Drawn in the draw
-            // phase so slot changes and pager motion never recompose the bar.
-            if (measuredBoundsReady) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .drawBehind {
-                            val bounds = calculateNavIndicatorBounds(
-                                position = positionProvider(),
-                                items = itemBounds,
-                                slotInsetPx = insetPx,
-                            ) ?: return@drawBehind
-                            val restingOpacity = (1f - pressProgress.value).coerceIn(0f, 1f)
-                            if (restingOpacity <= 0f) return@drawBehind
-                            val pillTop = (size.height - restingHeightPx) / 2f
-                            val pillSize = Size(bounds.widthPx, restingHeightPx)
-                            val pillCorner = CornerRadius(pillCornerRadiusPx)
-                            drawRoundRect(
-                                color = Color.Black.copy(alpha = 0.08f * restingOpacity),
-                                topLeft = Offset(bounds.leftPx, pillTop + 0.5.dp.toPx()),
-                                size = pillSize,
-                                cornerRadius = pillCorner,
-                            )
-                            drawRoundRect(
-                                color = pillColor.copy(alpha = pillFillAlpha * restingOpacity),
-                                topLeft = Offset(bounds.leftPx, pillTop),
-                                size = pillSize,
-                                cornerRadius = pillCorner,
-                            )
-                            drawRoundRect(
-                                color = pillColor.copy(alpha = 0.05f * restingOpacity),
-                                topLeft = Offset(bounds.leftPx, pillTop),
-                                size = pillSize,
-                                cornerRadius = pillCorner,
-                                style = Stroke(width = 0.5.dp.toPx()),
-                            )
-                        },
-                )
-            }
-
-
-            // Tab items row
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = NAV_TAB_INSET_HORIZONTAL, vertical = NAV_TAB_INSET_VERTICAL),
             ) {
-                destinations.forEachIndexed { index, item ->
-                    val onItemClick = remember(item, onDestinationSelected) {
-                        {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onDestinationSelected(item)
-                        }
-                    }
-                    VrkaNavItem(
-                        item = item,
-                        index = index,
-                        lastIndex = destinations.lastIndex,
-                        positionProvider = positionProvider,
-                        isLight = colors.isLight,
-                        reduceMotion = reduceMotion,
-                        onClick = onItemClick,
-                        onContentMeasured = { contentLeft, contentWidth ->
-                            val measured = itemBounds[index].copy(
-                                contentLeftInSlotPx = contentLeft,
-                                contentWidthPx = contentWidth,
-                            )
-                            if (itemBounds[index] != measured) {
-                                itemBounds = itemBounds.toMutableList().also { it[index] = measured }
+                // Selection pill, drawn under the tabs so its fill never greys the
+                // glyphs. Unclipped: the lifted pill stands past the bar's edges.
+                if (measuredBoundsReady) {
+                    NavSelectionPill(
+                        motion = motion,
+                        itemBounds = itemBounds,
+                        isLight = isLight,
+                    )
+                }
+
+                // Tab items row
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    destinations.forEachIndexed { index, item ->
+                        val onItemClick = remember(item) {
+                            {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                motion.animateTo(index)
+                                latestOnDestinationSelected(item)
                             }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .onGloballyPositioned { coordinates ->
+                        }
+                        VrkaNavItem(
+                            item = item,
+                            index = index,
+                            lastIndex = destinations.lastIndex,
+                            positionProvider = positionProvider,
+                            isLight = isLight,
+                            reduceMotion = reduceMotion,
+                            onClick = onItemClick,
+                            onContentMeasured = { contentLeft, contentWidth ->
                                 val measured = itemBounds[index].copy(
-                                    slotLeftPx = coordinates.positionInParent().x,
-                                    slotWidthPx = coordinates.size.width.toFloat(),
+                                    contentLeftInSlotPx = contentLeft,
+                                    contentWidthPx = contentWidth,
                                 )
                                 if (itemBounds[index] != measured) {
                                     itemBounds = itemBounds.toMutableList().also { it[index] = measured }
                                 }
                             },
-                    )
+                            modifier = Modifier
+                                .weight(1f)
+                                .onGloballyPositioned { coordinates ->
+                                    val measured = itemBounds[index].copy(
+                                        slotLeftPx = coordinates.positionInParent().x,
+                                        slotWidthPx = coordinates.size.width.toFloat(),
+                                    )
+                                    if (itemBounds[index] != measured) {
+                                        itemBounds = itemBounds.toMutableList().also { it[index] = measured }
+                                    }
+                                },
+                        )
+                    }
                 }
             }
-        }
-
-        // Held lens (MornyeSelectionPill): a capsule grown 28% x 24% over 240ms
-        // that samples the recorded bar and its icons. No blur, 0.18 refraction
-        // depth across 18dp, white wash and a 0.75dp illuminated outline. It reads
-        // the press animation in the layout/draw phases, so a press recomposes the
-        // bar only when the lens enters or leaves composition (0 -> >0 -> 0).
-        if (pressLensEnabled && lensVisible && measuredBoundsReady) {
-            NavPressLens(
-                barBackdrop = barBackdrop,
-                pressProgress = pressProgress,
-                itemBounds = itemBounds,
-                anchorProvider = remember {
-                    { if (isDragging) dragPosition else pressedSlotIndex.toFloat() }
-                },
-                insetPx = insetPx,
-                containerHeightPx = capsuleHeightPx,
-                restingHeightPx = restingHeightPx,
-                barShape = barShape,
-                isLight = colors.isLight,
-                density = density,
-            )
         }
     }
 }
 
+/**
+ * The pill in its slot at rest and, in motion, lifted past the bar with liquid
+ * glass's rim, sheen and shadow around it — and no glass. It is a few canvas calls
+ * in the draw phase: nothing is sampled, and nothing is drawn offscreen, so a frame
+ * of motion costs a redraw of this one box.
+ */
 @Composable
-private fun NavPressLens(
-    barBackdrop: Backdrop,
-    pressProgress: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+private fun NavSelectionPill(
+    motion: NavPillMotion,
     itemBounds: List<NavItemMeasuredBounds>,
-    anchorProvider: () -> Float,
-    insetPx: Float,
-    containerHeightPx: Float,
-    restingHeightPx: Float,
-    barShape: RoundedCornerShape,
     isLight: Boolean,
-    density: Density,
 ) {
-    val lensShape = remember { RoundedCornerShape(NAV_INDICATOR_CORNER_RADIUS) }
-    // Every lambda below is stable for the lifetime of the lens and reads the press
-    // value at draw time. A press used to recompose this composable on every frame,
-    // which handed drawBackdrop a fresh effects lambda each time and forced it to
-    // re-apply the effect chain and mark its capture dirty on all ~15 frames.
-    val lensEffects: BackdropEffectScope.() -> Unit = remember(density) {
-        {
-            if (isRuntimeShaderSupported()) {
-                lens(
-                    refractionHeight = with(density) { 18.dp.toPx() },
-                    refractionAmount = with(density) {
-                        (18.dp * 0.18f * pressProgress.value).toPx()
-                    },
-                    magnification = 1.018f,
-                    depthEffect = true,
-                    chromaticAberration = true,
-                )
-            }
-        }
-    }
-    val lensHighlight: () -> Highlight = remember(isLight) {
-        {
-            Highlight(
-                width = 1.2.dp,
-                style = HighlightStyle.Default(
-                    color = Color.White.copy(
-                        alpha = (if (isLight) 0.12f else 0.25f) * pressProgress.value,
-                    ),
-                    angle = 0f,
-                ),
-            )
-        }
-    }
-    val lensSurface: DrawScope.() -> Unit = remember(isLight) {
-        {
-            drawRect(
-                color = Color.White.copy(
-                    alpha = pressProgress.value * (if (isLight) 0.24f else 0.08f),
-                ),
-            )
-        }
-    }
-    val lensBorderWidthPx = with(density) { 0.75.dp.toPx() }
-    val lensCornerRadiusPx = with(density) { NAV_INDICATOR_CORNER_RADIUS.toPx() }
-
+    // Gray on the light veil, where a white pill would vanish.
+    val fill = if (isLight) Color(0xFF808080).copy(alpha = 0.14f) else Color.White.copy(alpha = 0.14f)
+    val shadowColor = Color.Black
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .clip(barShape),
-    ) {
-        Box(
-            modifier = Modifier
-                // Bounds and placement are resolved in the layout phase, so the growth
-                // animation invalidates layout and draw only.
-                .layout { measurable, _ ->
-                    val lens = calculateNavIndicatorBounds(
-                        position = anchorProvider(),
-                        items = itemBounds,
-                        slotInsetPx = insetPx,
-                    )?.let { indicator ->
-                        calculateNavPressLensBounds(
-                            indicator = indicator,
-                            pressProgress = pressProgress.value,
-                            containerHeightPx = containerHeightPx,
-                            restingHeightPx = restingHeightPx,
-                        )
-                    }
-                    val width = lens?.widthPx?.roundToInt()?.coerceAtLeast(1) ?: 1
-                    val height = lens?.heightPx?.roundToInt()?.coerceAtLeast(1) ?: 1
-                    val placeable = measurable.measure(Constraints.fixed(width, height))
-                    layout(width, height) {
-                        placeable.place(
-                            lens?.leftPx?.roundToInt() ?: 0,
-                            lens?.topPx?.roundToInt() ?: 0,
+            .drawBehind {
+                val bounds = calculateNavIndicatorBounds(
+                    position = motion.position,
+                    items = itemBounds,
+                    slotInsetPx = 0f,
+                ) ?: return@drawBehind
+                val restHeight = size.height
+                // Stands NAV_PILL_GROW_HEIGHT taller than the whole bar, keeping the
+                // slot's proportions as it grows.
+                val liftedHeight = NAV_BAR_HEIGHT.toPx() + NAV_PILL_GROW_HEIGHT.toPx()
+                val pill = motion.liveSize(
+                    rest = Size(bounds.widthPx, restHeight),
+                    lifted = Size(liftedHeight * bounds.widthPx / restHeight, liftedHeight),
+                )
+                val topLeft = Offset(
+                    x = bounds.leftPx + (bounds.widthPx - pill.width) / 2f,
+                    y = (restHeight - pill.height) / 2f,
+                )
+                val corner = CornerRadius(pill.minDimension / 2f)
+                val rim = motion.rim
+
+                if (rim > 0f) {
+                    // A soft shadow from stepped rings rather than a blur, which would
+                    // rasterise a new mask on the CPU for every size the pill passes through.
+                    val ringWidth = NAV_PILL_SHADOW_REACH.toPx() / NAV_PILL_SHADOW_RINGS
+                    repeat(NAV_PILL_SHADOW_RINGS) { ring ->
+                        val falloff = 1f - ring / NAV_PILL_SHADOW_RINGS.toFloat()
+                        val outset = ringWidth * (ring + 0.5f)
+                        drawRoundRect(
+                            color = shadowColor.copy(alpha = 0.14f * rim * falloff * falloff),
+                            topLeft = topLeft - Offset(outset, outset),
+                            size = Size(pill.width + outset * 2f, pill.height + outset * 2f),
+                            cornerRadius = CornerRadius(corner.x + outset),
+                            style = Stroke(width = ringWidth),
                         )
                     }
                 }
-                .drawBackdrop(
-                    backdrop = barBackdrop,
-                    shape = { lensShape },
-                    effects = lensEffects,
-                    highlight = lensHighlight,
-                    shadow = null,
-                    onDrawSurface = lensSurface,
-                    backdropScale = 1f,
-                )
-                .clip(lensShape)
-                .drawWithContent {
-                    drawContent()
+
+                drawRoundRect(color = fill, topLeft = topLeft, size = pill, cornerRadius = corner)
+
+                if (rim > 0f) {
+                    val bottomRight = topLeft + Offset(pill.width, pill.height)
                     drawRoundRect(
-                        color = Color.White.copy(alpha = 0.6f * pressProgress.value),
-                        cornerRadius = CornerRadius(lensCornerRadiusPx),
-                        style = Stroke(width = lensBorderWidthPx),
+                        brush = Brush.verticalGradient(
+                            0f to Color.White.copy(alpha = 0.12f * rim),
+                            0.55f to Color.Transparent,
+                            startY = topLeft.y,
+                            endY = bottomRight.y,
+                        ),
+                        topLeft = topLeft,
+                        size = pill,
+                        cornerRadius = corner,
                     )
-                },
-        )
-    }
+                    val rimLight = Color.White.copy(alpha = 0.5f * rim)
+                    drawRoundRect(
+                        brush = Brush.linearGradient(
+                            0f to rimLight,
+                            0.5f to rimLight.copy(alpha = 0.06f * rim),
+                            1f to rimLight,
+                            start = topLeft,
+                            end = bottomRight,
+                        ),
+                        topLeft = topLeft,
+                        size = pill,
+                        cornerRadius = corner,
+                        style = Stroke(width = 0.75.dp.toPx()),
+                    )
+                }
+            },
+    )
 }
 
 @Composable
@@ -1426,21 +1096,25 @@ private fun VrkaNavItem(
     modifier: Modifier = Modifier,
 ) {
     // Only the selected/unselected flip is observed in composition; the continuous
-    // position feeds a graphics layer, so drag frames never recompose the item.
+    // position stays in the draw phase, so drag frames never recompose the item.
     val isSelected by remember(index, lastIndex) {
         derivedStateOf { navSelectedIndex(positionProvider(), lastIndex) == index }
     }
-    val activeColor = if (isLight) NAV_ACTIVE_LIGHT else NAV_ACTIVE_DARK
-    val inactiveColor = if (isLight) NAV_UNSELECTED_LIGHT else NAV_UNSELECTED_DARK
+    val activeColor = if (isLight) Color.Black else Color.White
     val contentColor by animateColorAsState(
-        targetValue = if (isSelected) activeColor else inactiveColor,
-        animationSpec = tween(120),
+        targetValue = if (isSelected) activeColor else activeColor.copy(alpha = 0.65f),
+        animationSpec = tween(200),
         label = "navItemColor",
     )
     val iconTint by animateColorAsState(
-        targetValue = if (isSelected) (if (isLight) Color(0xFF1B804D) else COLOR_MINT) else inactiveColor,
-        animationSpec = tween(120),
+        targetValue = if (isSelected) (if (isLight) Color(0xFF1B804D) else COLOR_MINT) else activeColor.copy(alpha = 0.65f),
+        animationSpec = tween(200),
         label = "navIconTint",
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (isSelected) 1.08f else 1f,
+        animationSpec = if (reduceMotion) snap() else NavIconSpring,
+        label = "navIconScale",
     )
 
     Box(
@@ -1460,33 +1134,26 @@ private fun VrkaNavItem(
                 .onGloballyPositioned { coordinates ->
                     onContentMeasured(coordinates.positionInParent().x, coordinates.size.width.toFloat())
                 }
-                // Depth cue only: the active item lifts a hair as the pill arrives.
-                // Scaling is deliberately avoided so the icon artwork never changes
-                // size during selection or the held-lens animation.
-                .graphicsLayer {
-                    translationY = if (reduceMotion) {
-                        0f
-                    } else {
-                        -navItemFocus(positionProvider(), index) * 1.5.dp.toPx()
-                    }
-                }
                 .padding(horizontal = NAV_ITEM_HORIZONTAL_CONTENT_PADDING),
         ) {
             androidx.compose.material3.Icon(
                 painter = androidx.compose.ui.res.painterResource(item.iconRes),
                 contentDescription = item.label,
                 tint = iconTint,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier
+                    .size(24.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    },
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(1.dp))
             Text(
                 text = item.label,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = VrkaMonoFamily,
                     fontSize = NAV_LABEL_FONT_SIZE,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    letterSpacing = 0.5.sp,
                     lineHeight = NAV_LABEL_LINE_HEIGHT,
-                    letterSpacing = 0.2.sp,
                     platformStyle = androidx.compose.ui.text.PlatformTextStyle(
                         includeFontPadding = false,
                     ),
@@ -1505,9 +1172,19 @@ internal val GlowProgressPurple = Color(0xFF8140DC)
 
 /**
  * Geometry of the trailing light. The streak is a long horizontal fade over the completed
- * fill; the bloom is a tapered teardrop, built from nested curves, that is widest at the
- * head and comes to a point at its trailing end. Its centre row also covers the head, so
- * the endpoint stays rounded rather than being cut by a vertical clip.
+ * fill; the bloom is a comet-tail cone that starts at the tip of the head and fans out as
+ * it trails backwards. No light travels ahead of the head, so its rounded cap stays crisp.
+ */
+internal data class GlowProgressGeometry(
+    val fillWidthPx: Float,
+
+/** The progress fill stays this purple in every theme, matching the ColorOS 17 reference. */
+internal val GlowProgressPurple = Color(0xFF8140DC)
+
+/**
+ * Geometry of the trailing light. The streak is a long horizontal fade over the completed
+ * fill; the bloom is a comet-tail cone that starts at the tip of the head and fans out as
+ * it trails backwards. No light travels ahead of the head, so its rounded cap stays crisp.
  */
 internal data class GlowProgressGeometry(
     val fillWidthPx: Float,
@@ -1515,22 +1192,23 @@ internal data class GlowProgressGeometry(
     val headCenterPx: Float,
     /** Full fade length of the in-fill streak, measured back from the edge. */
     val streakLengthPx: Float,
-    /** Half-height of the bright teardrop immediately around the head. */
-    val nearBloomHalfHeightPx: Float,
-    /** Half-height of the wide, faint optical haze. */
-    val farBloomHalfHeightPx: Float,
+    /** Half-height of the cone's mask at full size. */
+    val bloomHalfHeightPx: Float,
     val headVisible: Boolean,
 )
 
 /**
- * Five track heights leave room for the optical throw to fade out instead of being cut by
- * the component bounds. The streak spans eighteen track heights (about a quarter of the
- * reference bar).
+ * The bar keeps five track heights of layout, while its light needs fifteen to fade out, so
+ * the cone is allowed to draw past the layout bounds and behind neighbouring text. The streak
+ * spans eighteen track heights, as on the reference bar, and the cone twenty-eight.
  */
-internal const val GLOW_CANVAS_HEIGHT_RATIO = 5f
+internal const val GLOW_LAYOUT_HEIGHT_RATIO = 5f
+internal const val GLOW_CANVAS_HEIGHT_RATIO = 15f
 internal const val GLOW_STREAK_LENGTH_RATIO = 18f
-internal const val GLOW_BLOOM_NEAR_HALF_HEIGHT_RATIO = 2f
-internal const val GLOW_BLOOM_FAR_HALF_HEIGHT_RATIO = 2.45f
+internal const val GLOW_BLOOM_LENGTH_RATIO = 28f
+internal const val GLOW_BLOOM_HALF_HEIGHT_RATIO = 7.3f
+internal const val GLOW_PROGRESS_SLIDE_MILLIS = 400
+internal const val GLOW_PROGRESS_SETTLE_MILLIS = 500
 internal const val GLOW_STREAK_ALPHA = 0.97f
 
 /**
@@ -1556,58 +1234,55 @@ internal fun glowProgressGeometry(
         fillWidthPx = fill,
         headCenterPx = fill,
         streakLengthPx = length(GLOW_STREAK_LENGTH_RATIO),
-        nearBloomHalfHeightPx = halfHeight(GLOW_BLOOM_NEAR_HALF_HEIGHT_RATIO),
-        farBloomHalfHeightPx = halfHeight(GLOW_BLOOM_FAR_HALF_HEIGHT_RATIO),
+        bloomHalfHeightPx = halfHeight(GLOW_BLOOM_HALF_HEIGHT_RATIO),
         headVisible = visible,
     )
 }
 
 /**
- * One teardrop profile for the optical throw. Measurements are track-height ratios; the
- * horizontal ramp fades in from the tail, peaks just behind the head and returns to zero at
- * the forward tip, so no edge of the path is ever visible as a hard contour.
- */
-private data class GlowBloomProfile(
-    val halfHeight: Float,
-    val spill: Float,
-    val tail: Float,
-    val alpha: Float,
-)
-
-private val NEAR_BLOOM = GlowBloomProfile(2f, 1f, 16f, 0.52f)
-private val FAR_BLOOM = GlowBloomProfile(2.45f, 1.4f, 20f, 0.16f)
-
-/**
- * Analytic alpha mask for the optical teardrop. The silhouette falls to zero at the tail
- * and at the rounded forward tip, and the vertical falloff reaches zero before the mask
- * edge, so scaling the mask never exposes a contour. It is generated once, never per frame,
- * and drawn through a cached [android.graphics.BitmapShader] with additive light blending.
+ * Analytic mask for the rocket-trail cone: the head is at the right edge and the tail at the
+ * left. The curves are fitted to brightness measured around the head of the reference bar, in
+ * track heights: the cone's edge grows with the square root of the distance back, brightness
+ * fades along that distance, and the falloff across the cone softens from a tight core next
+ * to the head to a nearly linear diffusion in the tail. Light is zero at the cone's edge and
+ * tail, so scaling the mask never exposes a contour. Colour is white with a little VRKA purple
+ * in it, deepening towards the tail; alpha divides out each colour's brightness, so the tint
+ * does not change how bright the light is. It is generated once, never per frame, and drawn
+ * through a cached [android.graphics.BitmapShader].
  */
 private const val BLOOM_MASK_WIDTH = 512
 private const val BLOOM_MASK_HEIGHT = 128
-private const val BLOOM_MASK_HALF_HEIGHT = 58f
 private const val BLOOM_MASK_CENTER_Y = 64f
+// How much the cone's height is left by the time a finished bar's glow has faded out.
+private const val BLOOM_SETTLED_HEIGHT = 0.4f
+private const val BLOOM_MASK_PX_PER_TRACK = BLOOM_MASK_CENTER_Y / GLOW_BLOOM_HALF_HEIGHT_RATIO
+private const val BLOOM_PEAK_BRIGHTNESS = 300f / 255f
+// The cone reaches full size once the fill covers this share of its length. Its faint tail
+// may pass the bar's start, as on the reference, but has faded out before the card's edge.
+private const val BLOOM_FULL_SIZE_FILL = 0.7f
+private const val STREAK_LIGHT_SURFACE_ALPHA = 0.6f
+private val BloomHeadColor = Color(0xFFEAD9FF)
+private val BloomTailColor = Color(0xFFB084F2)
 
 private fun buildBloomMask(): android.graphics.Bitmap {
     val pixels = IntArray(BLOOM_MASK_WIDTH * BLOOM_MASK_HEIGHT)
     for (x in 0 until BLOOM_MASK_WIDTH) {
-        val u = x / (BLOOM_MASK_WIDTH - 1f)
-        val horizontal = when {
-            u < 0.85f -> smoothStep(u / 0.85f)
-            u < 0.94f -> 1f
-            else -> 1f - smoothStep((u - 0.94f) / 0.06f)
-        }
-        val bell = kotlin.math.sin(kotlin.math.PI * u.toDouble().pow(2.4))
-            .toFloat()
-            .coerceAtLeast(0f)
-        val halfHeight = BLOOM_MASK_HALF_HEIGHT * bell.pow(0.7f)
-        if (halfHeight <= 0f || horizontal <= 0f) continue
+        val along = 1f - x / (BLOOM_MASK_WIDTH - 1f)
+        val back = along * GLOW_BLOOM_LENGTH_RATIO
+        val spread = 1.25f * back.pow(0.52f)
+        val brightness = BLOOM_PEAK_BRIGHTNESS * (1f - along).pow(2.4f)
+        val falloff = (2.2f - 0.11f * back).coerceAtLeast(1f)
+        if (spread <= 0f || brightness <= 0f) continue
+        val color = androidx.compose.ui.graphics.lerp(BloomHeadColor, BloomTailColor, along)
+        val colorBrightness = 0.299f * color.red + 0.587f * color.green + 0.114f * color.blue
+        val rgb = color.toArgb() and 0x00FFFFFF
         for (y in 0 until BLOOM_MASK_HEIGHT) {
-            val v = (y - BLOOM_MASK_CENTER_Y) / halfHeight
-            if (kotlin.math.abs(v) >= 1f) continue
-            val vertical = (1f - v * v).pow(1.35f)
-            val alpha = (horizontal * vertical * 255f).toInt().coerceIn(0, 255)
-            pixels[y * BLOOM_MASK_WIDTH + x] = (alpha shl 24) or 0x00FFFFFF
+            val up = kotlin.math.abs(y - BLOOM_MASK_CENTER_Y) / BLOOM_MASK_PX_PER_TRACK
+            val v = up / spread
+            if (v >= 1f) continue
+            val light = brightness * (1f - v).pow(falloff) / colorBrightness
+            val alpha = (light * 255f).toInt().coerceIn(0, 255)
+            pixels[y * BLOOM_MASK_WIDTH + x] = (alpha shl 24) or rgb
         }
     }
     return android.graphics.Bitmap.createBitmap(
@@ -1616,11 +1291,6 @@ private fun buildBloomMask(): android.graphics.Bitmap {
         BLOOM_MASK_HEIGHT,
         android.graphics.Bitmap.Config.ARGB_8888,
     )
-}
-
-private fun smoothStep(t: Float): Float {
-    val clamped = t.coerceIn(0f, 1f)
-    return clamped * clamped * (3f - 2f * clamped)
 }
 
 private object GlowBloomMask {
@@ -1636,7 +1306,7 @@ private object GlowBloomMask {
 
 /**
  * Paints, matrices and the bloom mask are allocated once per bar. A frame is the track, the
- * fill, two additive teardrop draws and one rounded streak. There is no clip, blur,
+ * fill, one cone draw and one rounded streak. There is no clip, blur,
  * offscreen layer or per-frame bitmap; only the cached shader matrices follow the edge.
  */
 private class GlowProgressPaints {
@@ -1652,36 +1322,48 @@ private class GlowProgressPaints {
     val bloom = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         style = android.graphics.Paint.Style.FILL
         shader = GlowBloomMask.shader
-        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD)
         isFilterBitmap = true
         isDither = true
     }
+    private val additive = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD)
     private val matrix = android.graphics.Matrix()
     private var configuredTrack = 0
     private var configuredAccent = 0
+    private var configuredLightSurface = false
 
-    fun configure(trackColor: Color, accent: Color) {
+    fun configure(trackColor: Color, accent: Color, lightSurface: Boolean) {
+        // Additive light would saturate to white on a light surface and lose the purple.
+        bloom.xfermode = if (lightSurface) null else additive
         val trackArgb = trackColor.toArgb()
         val accentArgb = accent.toArgb()
-        if (trackArgb == configuredTrack && accentArgb == configuredAccent) return
+        if (
+            trackArgb == configuredTrack &&
+            accentArgb == configuredAccent &&
+            lightSurface == configuredLightSurface
+        ) {
+            return
+        }
         configuredTrack = trackArgb
         configuredAccent = accentArgb
+        configuredLightSurface = lightSurface
         track.color = trackArgb
         fill.color = accentArgb
-        // A long, smooth white ramp over the purple: transparent at the tail, near-white at
-        // the head. The rounded rect supplies the same cap as the fill, so no clip is needed.
+        // A long white ramp over the purple, fitted to the reference bar's near-even blend:
+        // transparent at the tail, solid white at the head. The rounded rect supplies the same cap as the fill, so no clip is needed.
+        // A white head would vanish on a light surface, so it stays lavender there.
+        val peak = if (lightSurface) STREAK_LIGHT_SURFACE_ALPHA else GLOW_STREAK_ALPHA
         streak.shader = android.graphics.LinearGradient(
             0f, 0f, 1f, 0f,
             intArrayOf(
                 Color.White.copy(alpha = 0f).toArgb(),
-                Color.White.copy(alpha = GLOW_STREAK_ALPHA * 0.04f).toArgb(),
-                Color.White.copy(alpha = GLOW_STREAK_ALPHA * 0.14f).toArgb(),
-                Color.White.copy(alpha = GLOW_STREAK_ALPHA * 0.36f).toArgb(),
-                Color.White.copy(alpha = GLOW_STREAK_ALPHA * 0.62f).toArgb(),
-                Color.White.copy(alpha = GLOW_STREAK_ALPHA * 0.85f).toArgb(),
-                Color.White.copy(alpha = GLOW_STREAK_ALPHA).toArgb(),
+                Color.White.copy(alpha = peak * 0.11f).toArgb(),
+                Color.White.copy(alpha = peak * 0.41f).toArgb(),
+                Color.White.copy(alpha = peak * 0.74f).toArgb(),
+                Color.White.copy(alpha = peak * 0.88f).toArgb(),
+                Color.White.copy(alpha = peak * 0.96f).toArgb(),
+                Color.White.copy(alpha = peak).toArgb(),
             ),
-            floatArrayOf(0f, 0.30f, 0.55f, 0.72f, 0.84f, 0.93f, 1f),
+            floatArrayOf(0f, 0.22f, 0.44f, 0.67f, 0.78f, 0.89f, 0.95f),
             android.graphics.Shader.TileMode.CLAMP,
         )
     }
@@ -1690,29 +1372,28 @@ private class GlowProgressPaints {
         canvas: android.graphics.Canvas,
         headX: Float,
         centerY: Float,
-        width: Float,
         trackHeight: Float,
-        profile: GlowBloomProfile,
+        settled: Float,
     ) {
-        val halfHeight = trackHeight * profile.halfHeight
-        val tailLength = (trackHeight * profile.tail).coerceAtMost(headX)
-        if (halfHeight <= 0f || tailLength <= 0f) return
-        val spill = (trackHeight * profile.spill)
-            .coerceAtMost((width - headX).coerceAtLeast(0f))
-        val tailX = headX - tailLength
-        val destWidth = tailLength + spill
-        if (destWidth <= 0f) return
+        val fullLength = trackHeight * GLOW_BLOOM_LENGTH_RATIO
+        if (headX <= 0f || fullLength <= 0f) return
+        // A short fill shrinks the whole comet rather than squeezing it into a spike.
+        val scale = (headX / (fullLength * BLOOM_FULL_SIZE_FILL)).coerceAtMost(1f)
+        val length = fullLength * scale
+        val narrowing = 1f - (1f - BLOOM_SETTLED_HEIGHT) * settled
+        val halfHeight = trackHeight * GLOW_BLOOM_HALF_HEIGHT_RATIO * scale * narrowing
+        val tailX = headX - length
         matrix.setScale(
-            destWidth / BLOOM_MASK_WIDTH,
+            length / BLOOM_MASK_WIDTH,
             (halfHeight * 2f) / BLOOM_MASK_HEIGHT,
         )
         matrix.postTranslate(tailX, centerY - halfHeight)
         GlowBloomMask.shader.setLocalMatrix(matrix)
-        bloom.alpha = (profile.alpha * 255f).toInt().coerceIn(0, 255)
+        bloom.alpha = ((1f - settled) * 255f).toInt().coerceIn(0, 255)
         canvas.drawRect(
             tailX,
             centerY - halfHeight,
-            tailX + destWidth,
+            headX,
             centerY + halfHeight,
             bloom,
         )
@@ -1725,18 +1406,20 @@ private class GlowProgressPaints {
         top: Float,
         bottom: Float,
         radius: Float,
+        settled: Float,
     ) {
         val length = right - left
         if (length <= 0f) return
         matrix.setScale(length, 1f)
         matrix.postTranslate(left, 0f)
         streak.shader.setLocalMatrix(matrix)
+        streak.alpha = ((1f - settled) * 255f).toInt().coerceIn(0, 255)
         canvas.drawRoundRect(left, top, right, bottom, radius, radius, streak)
     }
 }
 
 /**
- * Draws the track, fill, streak and optical teardrop into any canvas. The Compose composable
+ * Draws the track, fill, streak and comet-tail cone into any canvas. The Compose composable
  * and the preview harness share this renderer, so the previews exercise exactly the same
  * geometry and shaders as the app. [showStreak] and [showDispersion] expose the independent
  * layers for QA.
@@ -1752,28 +1435,32 @@ internal class GlowProgressRenderer {
         progress: Float,
         trackColor: Color,
         accent: Color,
+        lightSurface: Boolean = false,
+        // 0 while running; 1 once a finished bar has settled into solid purple with no glow.
+        settled: Float = 0f,
         showStreak: Boolean = true,
         showDispersion: Boolean = true,
     ) {
         if (width <= 0f || height <= 0f || trackHeight <= 0f) return
-        paints.configure(trackColor, accent)
+        paints.configure(trackColor, accent, lightSurface)
         val centerY = height / 2f
         val top = centerY - trackHeight / 2f
         val bottom = centerY + trackHeight / 2f
         val radius = trackHeight / 2f
         val geometry = glowProgressGeometry(progress, width, trackHeight)
-        canvas.drawRoundRect(0f, top, width, bottom, radius, radius, paints.track)
-        if (!geometry.headVisible) return
-
         val headX = geometry.headCenterPx
-        canvas.drawRoundRect(0f, top, headX, bottom, radius, radius, paints.fill)
+        val settledAmount = settled.coerceIn(0f, 1f)
 
-        if (showDispersion) {
-            paints.drawBloom(canvas, headX, centerY, width, trackHeight, FAR_BLOOM)
-            paints.drawBloom(canvas, headX, centerY, width, trackHeight, NEAR_BLOOM)
+        // The cone sits under the bar: added over the fill it would push the purple to pink.
+        if (showDispersion && geometry.headVisible && settledAmount < 1f) {
+            paints.drawBloom(canvas, headX, centerY, trackHeight, settledAmount)
         }
 
-        if (!showStreak) return
+        canvas.drawRoundRect(0f, top, width, bottom, radius, radius, paints.track)
+        if (!geometry.headVisible) return
+        canvas.drawRoundRect(0f, top, headX, bottom, radius, radius, paints.fill)
+
+        if (!showStreak || settledAmount >= 1f) return
         paints.drawStreak(
             canvas = canvas,
             left = (headX - geometry.streakLengthPx).coerceAtLeast(0f),
@@ -1781,54 +1468,79 @@ internal class GlowProgressRenderer {
             top = top,
             bottom = bottom,
             radius = radius,
+            settled = settledAmount,
         )
     }
 }
 
 /**
  * The single in-app download progress bar: a continuous rounded track, a solid VRKA-purple
- * fill, a long near-white streak that fades back from the real progress edge, and a tapered
- * optical teardrop around the head. The teardrop comes to a point at its trailing end, so it
- * follows the streak instead of forming a halo; the streak's rounded cap is the brightest
- * point and is never cut by a vertical clip. The active-download strip and the queue card
+ * fill, a long near-white streak that fades back from the real progress edge, and a
+ * comet-tail cone of purple-tinted white light that fans out behind the head. Nothing
+ * lights ahead of the head, so the streak's rounded cap is the brightest point and stays
+ * crisp. The active-download strip and the queue card
  * both use this composable, so the position, percentage and byte counters always come from
  * the same job state. Updates are smoothed toward the reported progress; when the job stops
- * reporting, the bar is static.
+ * reporting, the bar is static. On reaching 100% the glow fades and narrows away and the
+ * white streak fades out, leaving a solid purple bar; both return if progress restarts.
  */
 @Composable
 internal fun VrkaGlowProgressBar(
     progress: Float,
     modifier: Modifier = Modifier,
+    contentDescription: String? = null,
     trackHeight: Dp = 4.dp,
 ) {
     val reduceMotion = remember { !android.animation.ValueAnimator.areAnimatorsEnabled() }
+    val resolvedContentDescription = contentDescription
+        ?: stringResource(R.string.progress_accessibility_label)
     val colors = LocalVrkaColors.current
     val trackColor = if (colors.isLight) {
         Color.Black.copy(alpha = 0.08f)
     } else {
-        Color.White.copy(alpha = 0.12f)
+        Color.White.copy(alpha = 0.2f)
     }
     val accent = GlowProgressPurple
-    val animatedProgress by animateFloatAsState(
-        targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = if (reduceMotion) {
-            snap()
-        } else {
-            tween(durationMillis = 260, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
-        },
-        label = "glow progress",
-    )
+    val target = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f
+    // Starts from zero so a bar that first appears at, say, 60% still slides there. The easing
+    // starts at full speed, so frequent updates restarting it do not make the bar stutter.
+    val animatedProgress = remember { Animatable(0f) }
+    val settled = remember { Animatable(0f) }
+    LaunchedEffect(target) {
+        val finished = target >= 1f
+        if (reduceMotion) {
+            animatedProgress.snapTo(target)
+            settled.snapTo(if (finished) 1f else 0f)
+            return@LaunchedEffect
+        }
+        if (!finished) {
+            launch { settled.animateTo(0f, tween(GLOW_PROGRESS_SLIDE_MILLIS)) }
+        }
+        animatedProgress.animateTo(
+            target,
+            tween(durationMillis = GLOW_PROGRESS_SLIDE_MILLIS, easing = LinearOutSlowInEasing),
+        )
+        if (finished) {
+            settled.animateTo(1f, tween(GLOW_PROGRESS_SETTLE_MILLIS))
+        }
+    }
     val renderer = remember { GlowProgressRenderer() }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(trackHeight * GLOW_CANVAS_HEIGHT_RATIO)
-            // The optical throw fades inside this component; no clip is applied inside the
-            // renderer, so the glow has no rectangular compositing boundary.
-            .clipToBounds()
+            .height(trackHeight * GLOW_LAYOUT_HEIGHT_RATIO)
+            // Canvas-drawn bars expose no range to accessibility services by default. The
+            // target (not the tweened value) is the progress the job actually reported.
+            .semantics {
+                this.contentDescription = resolvedContentDescription
+                // ProgressBarRangeInfo supplies the determinate progress role/class to
+                // accessibility services; Compose has no separate Role.ProgressBar value.
+                progressBarRangeInfo = ProgressBarRangeInfo(target, 0f..1f, 0)
+            }
+            // Not clipped: the cone fades out past these bounds, behind neighbouring text.
             .drawWithCache {
-                val track = size.height / GLOW_CANVAS_HEIGHT_RATIO
+                val track = size.height / GLOW_LAYOUT_HEIGHT_RATIO
                 onDrawBehind {
                     drawIntoCanvas { canvas ->
                         renderer.draw(
@@ -1836,9 +1548,11 @@ internal fun VrkaGlowProgressBar(
                             width = size.width,
                             height = size.height,
                             trackHeight = track,
-                            progress = animatedProgress,
+                            progress = animatedProgress.value,
                             trackColor = trackColor,
                             accent = accent,
+                            lightSurface = colors.isLight,
+                            settled = settled.value,
                         )
                     }
                 }

@@ -18,10 +18,6 @@ import org.bouncycastle.util.encoders.Hex
 import java.io.InputStream
 import java.security.Provider
 import java.security.Security
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 
 class ReleaseManifestVerifier(
     private val context: Context? = null,
@@ -50,6 +46,7 @@ class ReleaseManifestVerifier(
         expectedReleaseTag: String,
         currentTimeMillis: Long = System.currentTimeMillis(),
         publicKey: PGPPublicKey = loadPinnedPublicKey(),
+        allowOlderVersionCode: Boolean = false,
     ): ReleaseManifest {
         if (manifestBytes.isEmpty()) {
             throw ManifestValidationException("Release manifest payload is empty")
@@ -85,6 +82,7 @@ class ReleaseManifestVerifier(
             currentStoredRevision = currentStoredRevision,
             expectedReleaseTag = expectedReleaseTag,
             currentTimeMillis = currentTimeMillis,
+            allowOlderVersionCode = allowOlderVersionCode,
         )
 
         return manifest
@@ -142,28 +140,32 @@ class ReleaseManifestVerifier(
             throw ManifestValidationException("Signature key ID 0x$sigKeyId does not match trusted key ID 0x$trustedKeyId")
         }
 
-        // Algorithm policy enforcement
+        // Algorithm policy enforcement: strict SHA-256/SHA-384/SHA-512 allowlist.
         val hashAlgo = signature.hashAlgorithm
-        if (hashAlgo == HashAlgorithmTags.MD5 || hashAlgo == HashAlgorithmTags.SHA1 || hashAlgo == HashAlgorithmTags.RIPEMD160) {
+        val isAllowedHash = hashAlgo == HashAlgorithmTags.SHA256 ||
+            hashAlgo == HashAlgorithmTags.SHA384 ||
+            hashAlgo == HashAlgorithmTags.SHA512
+        if (!isAllowedHash) {
             throw ManifestValidationException("Insecure hash algorithm rejected for release signature (tag: $hashAlgo)")
         }
 
         val keyAlgo = signature.keyAlgorithm
-        if (keyAlgo == PublicKeyAlgorithmTags.DSA) {
-            throw ManifestValidationException("Insecure key algorithm rejected: DSA")
+        if (keyAlgo != PublicKeyAlgorithmTags.RSA_GENERAL && keyAlgo != PublicKeyAlgorithmTags.RSA_SIGN) {
+            throw ManifestValidationException("Non-RSA signature key algorithm rejected: $keyAlgo")
         }
 
-        // Issuer fingerprint subpacket enforcement (RFC 4880bis / RFC 9580)
+        // Issuer fingerprint must be authenticated by the hashed subpacket section. An
+        // unhashed fingerprint can be rewritten by an attacker and is never trusted.
         val issuerFpSubpacket = signature.hashedSubPackets?.issuerFingerprint
-            ?: signature.unhashedSubPackets?.issuerFingerprint
-        if (issuerFpSubpacket != null) {
-            val subpacketFp = Hex.toHexString(issuerFpSubpacket.fingerprint).uppercase()
-            val trustedFp = Hex.toHexString(publicKey.fingerprint).uppercase()
-            if (subpacketFp != trustedFp) {
-                throw ManifestValidationException(
-                    "Signature issuer fingerprint ($subpacketFp) does not match trusted key fingerprint ($trustedFp)"
-                )
-            }
+            ?: throw ManifestValidationException(
+                "Mandatory issuer fingerprint subpacket missing from the hashed signature subpackets",
+            )
+        val subpacketFp = Hex.toHexString(issuerFpSubpacket.fingerprint).uppercase()
+        val trustedFp = Hex.toHexString(publicKey.fingerprint).uppercase()
+        if (subpacketFp != trustedFp) {
+            throw ManifestValidationException(
+                "Signature issuer fingerprint ($subpacketFp) does not match trusted key fingerprint ($trustedFp)"
+            )
         }
 
         // Signature expiration check
@@ -207,6 +209,7 @@ class ReleaseManifestVerifier(
         currentStoredRevision: Long,
         expectedReleaseTag: String,
         currentTimeMillis: Long = System.currentTimeMillis(),
+        allowOlderVersionCode: Boolean = false,
     ) {
         if (manifest.schema != ReleaseManifest.CURRENT_SCHEMA) {
             throw ManifestValidationException("Unsupported manifest schema: ${manifest.schema}")
@@ -223,7 +226,8 @@ class ReleaseManifestVerifier(
         if (manifest.releaseTag != expectedReleaseTag) {
             throw ManifestValidationException("Release tag mismatch: manifest '${manifest.releaseTag}' != expected '$expectedReleaseTag'")
         }
-        if (manifest.applicationId != currentInstalledPackage) {
+        val normalizedInstalledPackage = currentInstalledPackage.removeSuffix(".debug")
+        if (manifest.applicationId != normalizedInstalledPackage) {
             throw ManifestValidationException("Application ID mismatch: manifest '${manifest.applicationId}' != installed '$currentInstalledPackage'")
         }
 
@@ -233,7 +237,7 @@ class ReleaseManifestVerifier(
         }
 
         // Anti-downgrade: versionCode must be greater than or equal to current (and for updates, strictly greater than installed)
-        if (manifest.versionCode < currentInstalledVersionCode) {
+        if (!allowOlderVersionCode && manifest.versionCode < currentInstalledVersionCode) {
             throw ManifestValidationException("Version code downgrade rejected: ${manifest.versionCode} < installed $currentInstalledVersionCode")
         }
 
@@ -287,6 +291,9 @@ class ReleaseManifestVerifier(
 
         private const val MAX_CLOCK_SKEW_MS = 60 * 60 * 1000L // 1 hour
         private val SHA256_HEX_PATTERN = Regex("^[a-f0-9]{64}$")
+        private val ISO_8601_PATTERN = Regex(
+            """^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$""",
+        )
 
         private val bundledProvider: Provider by lazy { BouncyCastleProvider() }
 
@@ -321,13 +328,18 @@ class ReleaseManifestVerifier(
             throw ManifestValidationException("Release signing key 0x${java.lang.Long.toHexString(PINNED_RELEASE_KEY_ID).uppercase()} not found in keyring")
         }
 
+        /**
+         * Strict ISO-8601 parsing: UTC (`Z`) and explicit offsets are accepted, fractional
+         * seconds are allowed, impossible calendar dates and trailing text are rejected.
+         * The previous lenient `SimpleDateFormat` accepted dates such as 2026-02-30.
+         */
         fun parseIso8601(isoString: String): Long? {
+            val clean = isoString.trim()
+            if (clean.isEmpty() || !ISO_8601_PATTERN.matches(clean)) return null
             return try {
-                val clean = isoString.trim()
-                val format = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
-                    timeZone = TimeZone.getTimeZone("UTC")
-                }
-                format.parse(clean)?.time
+                java.time.OffsetDateTime.parse(clean, java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+                    .toInstant()
+                    .toEpochMilli()
             } catch (_: Exception) {
                 null
             }

@@ -65,17 +65,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.paging.compose.LazyPagingItems
 import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
 
 @Composable
 internal fun JobsScreen(
     jobs: List<DownloadJob>,
     emptyMessage: String,
     modifier: Modifier = Modifier,
+    pagedJobs: LazyPagingItems<DownloadJob>? = null,
+    totalJobCount: Int = jobs.size,
+    onLoadAllIds: (suspend () -> List<String>)? = null,
     onCancel: (String) -> Unit,
     onRetry: (String) -> Unit,
     onOpen: (String) -> Unit,
@@ -92,6 +99,8 @@ internal fun JobsScreen(
 ) {
     val context = LocalContext.current
     val isHistory = onClear != null || onClearAll != null
+    val scope = rememberCoroutineScope()
+    val displayCount = if (pagedJobs != null) totalJobCount else jobs.size
     var pendingFolderJobId by remember { mutableStateOf<String?>(null) }
     var isSelectionMode by remember { mutableStateOf(false) }
     var selectedJobIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -118,6 +127,32 @@ internal fun JobsScreen(
         pendingFolderJobId = null
     }
 
+    val jobRow: @androidx.compose.runtime.Composable (DownloadJob) -> Unit = { job ->
+        JobCard(
+            job = job,
+            isSelectionMode = isSelectionMode,
+            isSelected = job.id in selectedJobIds,
+            onToggleSelect = {
+                selectedJobIds = if (job.id in selectedJobIds) {
+                    selectedJobIds - job.id
+                } else {
+                    selectedJobIds + job.id
+                }
+            },
+            onCancel = { onCancel(job.id) },
+            onRetry = { onRetry(job.id) },
+            onOpen = onOpen,
+            onShare = onShare,
+            onDelete = { singleDeleteTarget = job },
+            onShowFallback = onShowFallback?.let { fn -> { fn(job.id) } },
+            onChooseFolder = {
+                pendingFolderJobId = job.id
+                folderPicker.launch(null)
+            },
+        )
+    }
+
+
     Column(modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -134,11 +169,17 @@ internal fun JobsScreen(
                     color = VrkaTokens.TextPrimary,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val allSelected = jobs.isNotEmpty() && selectedJobIds.size == jobs.size
+                    val allSelected = displayCount > 0 && selectedJobIds.size >= displayCount
                     VrkaTextButton(
                         text = if (allSelected) stringResource(R.string.btn_deselect_all) else stringResource(R.string.btn_select_all),
                         onClick = {
-                            selectedJobIds = if (allSelected) emptySet() else jobs.map { it.id }.toSet()
+                            if (allSelected) {
+                                selectedJobIds = emptySet()
+                            } else {
+                                scope.launch {
+                                    selectedJobIds = (onLoadAllIds?.invoke() ?: jobs.map { it.id }).toSet()
+                                }
+                            }
                         },
                         color = VrkaTokens.AccentLight,
                     )
@@ -158,7 +199,7 @@ internal fun JobsScreen(
                     fontWeight = FontWeight.Bold,
                     color = VrkaTokens.TextPrimary,
                 )
-                if (isHistory && jobs.isNotEmpty()) {
+                if (isHistory && displayCount > 0) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         VrkaTextButton(
                             text = stringResource(R.string.btn_select),
@@ -199,7 +240,7 @@ internal fun JobsScreen(
             }
         }
 
-        if (jobs.isEmpty()) {
+        if (displayCount == 0) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -247,7 +288,7 @@ internal fun JobsScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(jobs, key = DownloadJob::id) { job ->
+                val renderCard: @Composable (DownloadJob) -> Unit = { job ->
                     JobCard(
                         job = job,
                         isSelectionMode = isSelectionMode,
@@ -277,13 +318,25 @@ internal fun JobsScreen(
                         },
                     )
                 }
+
+                if (pagedJobs != null) {
+                    items(count = pagedJobs.itemCount, key = { index -> pagedJobs.peek(index)?.id ?: "loading-$index" }) { index ->
+                        pagedJobs[index]?.let { renderCard(it) }
+                    }
+                } else {
+                    items(jobs, key = DownloadJob::id) { job ->
+                        renderCard(job)
+                    }
+                }
+                }
             }
         }
     }
 
     if (singleDeleteTarget != null) {
         val target = singleDeleteTarget!!
-        val hasFiles = target.outputUris.isNotEmpty() && target.state == JobState.DONE
+        val hasFiles = target.outputUris.isNotEmpty() &&
+            (target.state == JobState.DONE || target.state == JobState.FAILED)
         AlertDialog(
             onDismissRequest = { singleDeleteTarget = null },
             shape = RoundedCornerShape(24.dp),
@@ -507,7 +560,7 @@ internal fun JobsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = stringResource(R.string.dialog_clear_all_desc, jobs.size),
+                        text = stringResource(R.string.dialog_clear_all_desc, displayCount),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Row(
@@ -740,6 +793,7 @@ private fun JobCard(
                 if (job.state == JobState.DOWNLOADING || job.state == JobState.POSTPROCESSING) {
                     VrkaGlowProgressBar(
                         progress = job.progress / 100f,
+                        contentDescription = stringResource(R.string.progress_accessibility_label),
                         trackHeight = 4.dp,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -766,6 +820,7 @@ private fun JobCard(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = VrkaTokens.AccentLight,
+                                modifier = Modifier.clearAndSetSemantics { },
                             )
                             if (sizeStatus != null) {
                                 Text(
@@ -824,6 +879,7 @@ private fun JobCard(
                             color = VrkaTokens.AccentLight,
                             modifier = Modifier.padding(start = 6.dp),
                         )
+
 
                     }
                 }

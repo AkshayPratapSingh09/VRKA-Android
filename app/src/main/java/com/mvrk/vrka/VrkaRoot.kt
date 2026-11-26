@@ -1,6 +1,7 @@
 package com.mvrk.vrka
 
 import androidx.compose.ui.res.stringResource
+import java.util.UUID
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.paging.compose.collectAsLazyPagingItems
 import com.mvrk.vrka.ui.AppUpdateDialog
 import com.mvrk.vrka.update.AppUpdateCheckState
 import com.mvrk.vrka.update.AppReleaseInfo
@@ -78,6 +80,15 @@ fun VrkaRoot(
 ) {
     val context = LocalContext.current
     val jobs by manager.jobs.collectAsStateWithLifecycle()
+    val storageStatus by manager.storageStatus.collectAsStateWithLifecycle()
+    val historyPager = remember(manager) { manager.historyPager() }
+    val historyFlow = remember(historyPager) { historyPager?.flow }
+    val pagedHistory = if (historyFlow != null) historyFlow.collectAsLazyPagingItems() else null
+    val historyCount = remember(jobs) { jobs.count { it.state.isTerminal } }
+    var historyTotal by remember { mutableStateOf(historyCount) }
+    LaunchedEffect(pagedHistory?.itemCount, jobs) {
+        historyTotal = if (pagedHistory != null) manager.terminalJobCount() else historyCount
+    }
     val openQueueToken by openQueueRequests.collectAsStateWithLifecycle()
     val incomingUrl by sharedUrl.collectAsStateWithLifecycle()
     val incomingPickerRequest by sharePickerRequest.collectAsStateWithLifecycle()
@@ -86,6 +97,7 @@ fun VrkaRoot(
     val settings by manager.settingsRepository.settings.collectAsStateWithLifecycle()
     val runtime by manager.runtime.collectAsStateWithLifecycle()
     val diagnostics by manager.diagnostics.collectAsStateWithLifecycle()
+    val deadLetterCleanupTasks by manager.deadLetterCleanupTasks.collectAsStateWithLifecycle()
     val appUpdateCheckState by manager.appUpdateManager.checkState.collectAsStateWithLifecycle()
     val appUpdateDownloadState by manager.appUpdateManager.downloadState.collectAsStateWithLifecycle()
     val startupUpdateDialogData by manager.componentUpdateManager.startupUpdateDialogData.collectAsStateWithLifecycle()
@@ -95,11 +107,6 @@ fun VrkaRoot(
         pageCount = { destinations.size },
     )
     val destination = destinations[pagerState.currentPage]
-    // Pull-based pager position: the navbar reads this on demand instead of receiving
-    // the offset as a parameter, so swiping no longer recomposes the bar every frame.
-    val pagerPositionProvider = remember(pagerState) {
-        { pagerState.currentPage + pagerState.currentPageOffsetFraction }
-    }
     var pendingDownload by remember { mutableStateOf<PendingDownload?>(null) }
     var pendingRequestTitle by remember { mutableStateOf("") }
     var pendingRequestUploader by remember { mutableStateOf("") }
@@ -107,6 +114,21 @@ fun VrkaRoot(
     var pendingRequestDurationText by remember { mutableStateOf<String?>(null) }
     var pendingAppUpdate by remember { mutableStateOf<AppReleaseInfo?>(null) }
     val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(storageStatus) {
+        when (storageStatus.readiness.name) {
+            "INITIALIZING", "MIGRATING" -> snackbar.showSnackbar("Preparing local storage")
+            "MIGRATION_FAILED", "STORAGE_FAILED" -> snackbar.showSnackbar(
+                storageStatus.message.ifBlank { "Local storage is unavailable" },
+            )
+            else -> {
+                if (storageStatus.partialReadiness) {
+                    snackbar.showSnackbar(
+                        storageStatus.message.ifBlank { "Some history records require storage recovery" },
+                    )
+                }
+            }
+        }
+    }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
@@ -127,18 +149,74 @@ fun VrkaRoot(
         }
     }
 
+    suspend fun executeEnqueue(
+        request: DownloadRequest,
+        estimate: SizeEstimate?,
+        title: String = "",
+        uploader: String = "",
+        thumbnailUrl: String? = null,
+        durationText: String? = null,
+    ) {
+        val isPurePlaylist = PlaylistRouting.isPurePlaylistUrl(request.url)
+        val targetReq = when {
+            isPurePlaylist -> request.copy(isPlaylist = true)
+            !request.isPlaylist && PlaylistRouting.isVideoWithPlaylistContext(request.url) ->
+                request.copy(url = PlaylistRouting.stripPlaylistContext(request.url))
+            else -> request
+        }
+        if (targetReq.isPlaylist) {
+            val items = manager.expandPlaylist(targetReq)
+            if (!items.isNullOrEmpty()) {
+                val playlistGroupId = UUID.randomUUID().toString()
+                val batchItems = items.map { item ->
+                    targetReq.copy(
+                        url = item.url,
+                        isPlaylist = false,
+                        playlistItemIndex = item.playlistItemIndex,
+                        playlistItemCount = item.playlistItemCount,
+                        playlistItemId = item.playlistItemId,
+                        playlistGroupId = playlistGroupId,
+                    ) to item.estimate
+                }
+                when (val result = manager.enqueueBatch(batchItems, playlistGroupId)) {
+                    is BatchEnqueueResult.Rejected -> snackbar.showSnackbar(result.message)
+                    is BatchEnqueueResult.Accepted -> {}
+                }
+                return
+            } else {
+                snackbar.showSnackbar("Unable to load playlist items. Please check network connection.")
+                return
+            }
+        }
+        val result = manager.enqueue(
+            targetReq,
+            estimate,
+            initialTitle = title,
+            uploader = uploader,
+            thumbnailUrl = thumbnailUrl,
+            durationText = durationText,
+        )
+        if (result is EnqueueResult.Rejected) {
+            snackbar.showSnackbar(result.message)
+        }
+    }
+        }
+    }
+
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) {
         pendingDownload?.let {
-            manager.enqueue(
-                it.request,
-                it.estimate,
-                pendingRequestTitle,
-                pendingRequestUploader,
-                pendingRequestThumbnailUrl,
-                pendingRequestDurationText,
-            )
+            scope.launch {
+                executeEnqueue(
+                    it.request,
+                    it.estimate,
+                    pendingRequestTitle,
+                    pendingRequestUploader,
+                    pendingRequestThumbnailUrl,
+                    pendingRequestDurationText,
+                )
+            }
         }
         pendingDownload = null
         pendingRequestTitle = ""
@@ -170,14 +248,16 @@ fun VrkaRoot(
             pendingRequestDurationText = durationText
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            manager.enqueue(
-                request,
-                estimate,
-                title,
-                uploader,
-                thumbnailUrl,
-                durationText,
-            )
+            scope.launch {
+                executeEnqueue(
+                    request,
+                    estimate,
+                    title,
+                    uploader,
+                    thumbnailUrl,
+                    durationText,
+                )
+            }
         }
         scope.launch {
             pagerState.animateScrollToPage(destinations.indexOf(VrkaDestination.QUEUE))
@@ -331,21 +411,63 @@ fun VrkaRoot(
                             }
                             VrkaDestination.HISTORY -> {
                                 JobsScreen(
-                                    jobs = historyJobs,
+                                    jobs = if (pagedHistory == null) historyJobs else emptyList(),
                                     emptyMessage = stringResource(R.string.history_empty_message),
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .statusBarsPadding(),
+                                    pagedJobs = pagedHistory,
+                                    totalJobCount = historyTotal,
+                                    onLoadAllIds = { manager.allTerminalJobIds() },
                                     onCancel = manager::cancel,
                                     onRetry = manager::retry,
                                     onOpen = manager::openOutput,
                                     onShare = manager::shareOutput,
                                     onDelete = manager::deleteJob,
-                                    onDeleteRecord = manager::deleteHistoryRecord,
-                                    onDeleteWithFile = { scope.launch { manager.deleteJobWithFiles(it) } },
-                                    onDeleteRecords = manager::deleteHistoryRecords,
-                                    onDeleteJobsWithFiles = { scope.launch { manager.deleteJobsWithFiles(it) } },
-                                    onClearAll = { deleteFiles -> scope.launch { manager.clearAllHistory(deleteFiles) } },
+                                    onDeleteRecord = { id ->
+                                        scope.launch {
+                                            val result = manager.deleteHistoryRecordWithResult(id)
+                                            if (result.deletedRecordsCount == 0) {
+                                                snackbar.showSnackbar("History record retained for storage recovery")
+                                            }
+                                        }
+                                    },
+                                    onDeleteWithFile = { id ->
+                                        scope.launch {
+                                            val result = manager.deleteJobWithFiles(id)
+                                            if (result.failedFilesCount > 0 || result.deletedRecordsCount == 0) {
+                                                snackbar.showSnackbar("Could not delete file; History record retained for recovery")
+                                            }
+                                        }
+                                    },
+                                    onDeleteRecords = { ids ->
+                                        scope.launch {
+                                            val result = manager.deleteHistoryRecordsWithResult(ids)
+                                            if (result.deletedRecordsCount < ids.size) {
+                                                snackbar.showSnackbar("Some History records were retained for storage recovery")
+                                            }
+                                        }
+                                    },
+                                    onDeleteJobsWithFiles = { ids ->
+                                        scope.launch {
+                                            val result = manager.deleteJobsWithFiles(ids)
+                                            if (result.failedFilesCount > 0 || result.deletedRecordsCount < ids.size) {
+                                                snackbar.showSnackbar("Some files or records could not be deleted and were retained for recovery")
+                                            }
+                                        }
+                                    },
+                                    onClearAll = { deleteFiles ->
+                                        scope.launch {
+                                            val result = manager.clearAllHistory(deleteFiles)
+                                            if (result.failedFilesCount > 0) {
+                                                snackbar.showSnackbar(
+                                                    "Deleted ${result.deletedRecordsCount} record(s); ${result.failedFilesCount} file(s) retained for recovery",
+                                                )
+                                            } else if (result.deletedRecordsCount == 0 && historyTotal > 0) {
+                                                snackbar.showSnackbar("History records retained for pending storage recovery")
+                                            }
+                                        }
+                                    },
                                     onClear = manager::clearFinished,
                                 )
                             }
@@ -358,6 +480,14 @@ fun VrkaRoot(
                                     runtimeManager = manager.ytDlpRuntimeManager,
                                     diagnostics = diagnostics,
                                     onClearDiagnostics = manager::clearDiagnostics,
+                                    deadLetterCleanupTasks = deadLetterCleanupTasks,
+                                    onRetryCleanupTask = { taskId ->
+                                        scope.launch {
+                                            if (!manager.retryDeadLetterCleanup(taskId)) {
+                                                snackbar.showSnackbar("The cleanup retry could not be started")
+                                            }
+                                        }
+                                    },
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .statusBarsPadding(),
@@ -412,7 +542,7 @@ fun VrkaRoot(
 
                     VrkaFloatingNavBar(
                         selectedDestination = destination,
-                        pagerPositionProvider = pagerPositionProvider,
+                        pagerState = pagerState,
                         onDestinationSelected = { dest ->
                             scope.launch {
                                 pagerState.animateScrollToPage(

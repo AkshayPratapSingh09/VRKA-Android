@@ -148,6 +148,8 @@
     <string name="estimate_approximate">અંદાજિત કદ</string>
     <string name="estimate_checking">કદ તપાસી રહ્યું છે…</string>
     <string name="estimate_exact">ચોક્કસ કદ</string>
+    <string name="estimate_playlist_per_item">દરેક આઇટમ મુજબ અંદાજિત</string>
+    <string name="estimate_playlist_per_item_hint">પ્લેલિસ્ટની આઇટમ્સ કતારમાં વ્યક્તિગત રીતે અંદાજવામાં આવશે અને ડાઉનલોડ થશે.</string>
     <string name="estimate_skip_future">ડાઉનલોડ પહેલાં કદના અંદાજો ન દર્શાવો</string>
     <string name="estimate_unavailable">કદ ઉપલબ્ધ નથી</string>
     <string name="estimate_unavailable_hint">VRKA આ લિંક માટે કદ વાંચી શક્યું નથી. તમે ફરી પ્રયાસ કરી શકો છો અથવા તેમ છતાં ડાઉનલોડ કરી શકો છો.</string>
@@ -286,6 +288,7 @@
     <string name="runtime_badge_verified">ચલાવેલ</string>
     <string name="runtime_busy">રનટાઇમ કામગીરી ચાલુ છે…</string>
     <string name="runtime_custom_warning">કસ્ટમ ફોર્ક yt-dlp ની OpenPGP સહીથી આવરી લેવાયેલા નથી. રેકોર્ડ કરેલ SHA-256 ફક્ત ફાઇલ ફેરફારો શોધે છે; તે પ્રકાશકની સત્યતાનો પુરાવો નથી. આ ઉપકરણ પર સફળતાપૂર્વક ચાલ્યા ન હોય તેવા ફોર્કને સક્રિય કરવાનો VRKA ઇનકાર કરે છે.</string>
+    <string name="runtime_untrusted_warning">Custom runtimes are native executables that run with this application\'s privileges. Argument validation blocks unsafe yt-dlp options but does not sandbox the executable. Recorded SHA-256 only detects changes; it does not prove publisher authenticity. Continue only if you trust the publisher.</string>
     <string name="runtime_install">ઇન્સ્ટોલ કરો</string>
     <string name="runtime_install_failed">ઇન્સ્ટોલેશન નિષ્ફળ થયું.</string>
     <string name="runtime_remove">દૂર કરો</string>
@@ -370,4 +373,15 @@
     <string name="video_quality_480p">480p</string>
     <string name="video_quality_720p">720p HD</string>
     <string name="video_quality_best">શ્રેષ્ઠ ઉપલબ્ધ</string>
+    <string name="error_destination_required">ડાઉનલોડ ફોલ્ડર પસંદ કરો. Android 9 અને જૂનાં સંસ્કરણોમાં વપરાશકર્તા પસંદ કરેલ ફોલ્ડર જરૂરી છે.</string>
+    <string name="progress_accessibility_label">ડાઉનલોડ પ્રગતિ</string>
+    <string name="status_downloading_video">વિડિયો ડાઉનલોડ થઈ રહ્યો છે</string>
+    <string name="status_downloading_audio">ઓડિયો ડાઉનલોડ થઈ રહ્યો છે</string>
+    <string name="download_playlist_item">આઇટમ %1$d / %2$d</string>
+    <string name="download_size_scoped_downloaded_of">%1$s · %2$s / %3$s</string>
+    <string name="status_validating">આઉટપુટ માન્ય કરી રહ્યું છે</string>
+    <string name="status_downloading_media">મીડિયા ડાઉનલોડ થઈ રહ્યું છે</string>
+    <string name="diagnostics_export_title">ડાયગ્નોસ્ટિક્સ નિકાસ કરો</string>
+    <string name="diagnostics_export_warning">આ નિકાસ સ્રોત લિંક્સ અને જોવા અથવા ડાઉનલોડ પ્રવૃત્તિ જાહેર કરી શકે છે. સંવેદનશીલ ઓળખપત્રો લાલ કરેલા રહે છે.</string>
+    <string name="diagnostics_export_include_source">સંપૂર્ણ મૂળ સ્રોત URL શામેલ કરો</string>
 </resources>

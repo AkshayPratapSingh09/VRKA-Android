@@ -2,6 +2,7 @@ package com.mvrk.vrka
 
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import java.io.File
+import java.util.Locale
 
 internal object DownloadRequestFactory {
     private const val outputMarker = "__VRKA_OUTPUT__"
@@ -79,10 +80,10 @@ internal object DownloadRequestFactory {
         }
 
     /**
-     * Metadata-only preflight. Deliberately omits `-f`: yt-dlp then dumps every available
-     * video, audio and subtitle stream in one pass, which is exactly what the shared metadata
-     * repository needs. The format-specific size is calculated locally from that table, so a
-     * quality or audio change never launches another extraction.
+     * Metadata-only preflight. It uses the same format selector (and the same 60 fps sort)
+     * as [download], so yt-dlp's `requested_formats` describe exactly the streams the
+     * transfer will fetch. The dump still contains every format, so the snapshot can show
+     * sizes for the other resolutions without another extraction.
      *
      * Network waits are bounded here rather than by raising the caller's timeout: a stalled
      * socket or a broken extractor retry loop must fail with a useful state instead of
@@ -96,14 +97,31 @@ internal object DownloadRequestFactory {
             addOption("--socket-timeout", METADATA_SOCKET_TIMEOUT_SECONDS)
             addOption("--retries", METADATA_RETRIES)
             addOption("--extractor-retries", METADATA_EXTRACTOR_RETRIES)
+            addOption("-f", formatSelectorFor(request))
+            if (request.mode == MediaMode.VIDEO && request.prefer60Fps) {
+                addOption("-S", "res,fps")
+            }
             if (request.isPlaylist) {
+                addOption("--flat-playlist")
                 request.playlistStart?.let { addOption("--playlist-start", it) }
                 request.playlistEnd?.let { addOption("--playlist-end", it) }
             } else {
                 addOption("--no-playlist")
             }
-            applyCacheDir(this)
+            if (request.customArguments.none { it == "--no-cache-dir" }) applyCacheDir(this)
             addSessionContext(request)
+            if (request.resolvedMediaUrl != null) {
+                val effectiveHeaders = HeaderValidation.resolveEffectiveHeaders(request)
+                if (effectiveHeaders.keys.none { it.equals("User-Agent", true) }) {
+                    addOption("--user-agent", DESKTOP_USER_AGENT)
+                }
+                if (effectiveHeaders.keys.none { it.equals("Referer", true) }) {
+                    addOption("--referer", request.url)
+                }
+            }
+            if (request.customArguments.isNotEmpty()) {
+                addCommands(safeCustomArguments(request).take(40))
+            }
         }
 
     /**
@@ -168,6 +186,14 @@ internal object DownloadRequestFactory {
             addOption("--print", "before_dl:__VRKA_UPLOADER__%(channel,uploader,creator,artist,uploader_id|)s")
             addOption("--print", "before_dl:__VRKA_DURATION__%(duration_string|)s")
             addOption("--print", "before_dl:__VRKA_THUMB__%(thumbnail|)s")
+            // The active stream type comes from yt-dlp's own selected format metadata, not
+            // from the requested app mode or a filename heuristic.
+            addOption("--print", "before_dl:${StreamMarker.TEMPLATE}")
+            if (options.mode == MediaMode.VIDEO) {
+                // `before_dl` runs once per selected item and exposes the resolved height,
+                // including for merged video+audio selections and every playlist entry.
+                addOption("--print", "before_dl:${ActualResolutionTracker.MARKER}%(height)s")
+            }
             addOption("--print", "after_move:$outputMarker%(filepath)s")
             val stagingTemplate = if (options.isPlaylist) {
                 "%(playlist_index|0)03d-%(title).96B.%(ext)s"
@@ -302,7 +328,7 @@ internal object DownloadRequestFactory {
         }
     }
 
-    private fun safeCustomArguments(request: DownloadRequest): List<String> {
+    internal fun safeCustomArguments(request: DownloadRequest): List<String> {
         val optionsWithValues = setOf(
             "-f",
             "--format",
@@ -313,33 +339,56 @@ internal object DownloadRequestFactory {
             "--recode-video",
             "--impersonate",
         )
-        val dangerousOptionsWithValues = setOf(
-            "-o", "--output", "--paths", "--exec", "--exec-before-download",
-            "--external-downloader", "--external-downloader-args", "--config-location",
-            "--config-locations", "--plugin-dirs", "--load-info-json", "--batch-file",
-            "--ffmpeg-location", "--print-to-file",
-        )
         val flags = setOf("-x", "--extract-audio")
+        val args = request.customArguments
         val result = mutableListOf<String>()
-        var skipNext = false
-        request.customArguments.forEach { argument ->
-            if (skipNext) {
-                skipNext = false
-            } else if (argument in dangerousOptionsWithValues) {
-                skipNext = true
-            } else if (dangerousOptionsWithValues.any { argument.startsWith("$it=") } ||
-                argument.startsWith("--exec") || argument.startsWith("--external-downloader")
-            ) {
-                Unit
-            } else if (argument in optionsWithValues) {
-                skipNext = true
-            } else if (argument in flags ||
-                optionsWithValues.any { argument.startsWith("$it=") } ||
-                argument.contains("impersonate", ignoreCase = true)
-            ) {
-                Unit
-            } else {
-                result += argument
+        var index = 0
+        while (index < args.size) {
+            val argument = args[index]
+            if (argument.isEmpty() || argument.any { it == '\u0000' || it == '\r' || it == '\n' }) {
+                index++
+                continue
+            }
+            val hasEquals = '=' in argument
+            val optionLower = argument.substringBefore('=').lowercase(Locale.ROOT)
+            val isAttachedShortHeader = optionLower.startsWith("-h") && optionLower.length > 2
+            when {
+                isAttachedShortHeader -> index++
+                CustomCommandPolicy.isBlockedOption(optionLower) || optionLower.contains("impersonate") -> {
+                    if (!hasEquals && (CustomCommandPolicy.isBlockedValueOption(optionLower) || optionLower == "--impersonate")) {
+                        index += 2
+                    } else {
+                        index++
+                    }
+                }
+                optionLower in optionsWithValues -> {
+                    index += if (hasEquals) 1 else 2
+                }
+                optionLower in flags -> index++
+                CustomCommandPolicy.isHeaderOption(optionLower) -> {
+                    if (hasEquals) {
+                        if (!CustomCommandPolicy.containsUnsafeTemplateHeader(argument.substringAfter('='))) {
+                            result += argument
+                        }
+                        index++
+                    } else {
+                        val next = args.getOrNull(index + 1)
+                        if (next != null &&
+                            next.none { it == '\u0000' || it == '\r' || it == '\n' } &&
+                            !CustomCommandPolicy.containsUnsafeTemplateHeader(next)
+                        ) {
+                            result += argument
+                            result += next
+                            index += 2
+                        } else {
+                            index += if (next != null && !next.startsWith('-')) 2 else 1
+                        }
+                    }
+                }
+                else -> {
+                    result += argument
+                    index++
+                }
             }
         }
         return result
