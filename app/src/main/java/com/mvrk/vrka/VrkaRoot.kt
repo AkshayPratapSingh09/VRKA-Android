@@ -200,8 +200,6 @@ fun VrkaRoot(
             snackbar.showSnackbar(result.message)
         }
     }
-        }
-    }
 
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),

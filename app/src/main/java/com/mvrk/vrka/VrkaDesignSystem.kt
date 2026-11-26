@@ -1177,17 +1177,6 @@ internal val GlowProgressPurple = Color(0xFF8140DC)
  */
 internal data class GlowProgressGeometry(
     val fillWidthPx: Float,
-
-/** The progress fill stays this purple in every theme, matching the ColorOS 17 reference. */
-internal val GlowProgressPurple = Color(0xFF8140DC)
-
-/**
- * Geometry of the trailing light. The streak is a long horizontal fade over the completed
- * fill; the bloom is a comet-tail cone that starts at the tip of the head and fans out as
- * it trails backwards. No light travels ahead of the head, so its rounded cap stays crisp.
- */
-internal data class GlowProgressGeometry(
-    val fillWidthPx: Float,
     /** Real progress edge. */
     val headCenterPx: Float,
     /** Full fade length of the in-fill streak, measured back from the edge. */

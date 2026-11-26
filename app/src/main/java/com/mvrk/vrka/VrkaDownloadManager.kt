@@ -2804,7 +2804,6 @@ class VrkaDownloadManager internal constructor(
             transcoded = transcoded,
             totalTransferredBytes = finalBytes,
         )
-        )
     }
 
     private suspend fun downloadViaMediaEngine(
@@ -2905,7 +2904,6 @@ class VrkaDownloadManager internal constructor(
                         outputs = outputs,
                         backend = "MEDIA_ENGINE",
                         totalTransferredBytes = result.totalBytes.takeIf { it > 0L },
-                    )
                     )
                 }
                 is EngineExecutionResult.Failed -> {
