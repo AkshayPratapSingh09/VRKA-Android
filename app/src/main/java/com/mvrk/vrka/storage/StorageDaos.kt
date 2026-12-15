@@ -26,11 +26,44 @@ interface JobDao {
     @Query("SELECT * FROM jobs WHERE state IN $TERMINAL_STATES ORDER BY updated_at DESC")
     fun historyPagingSource(): PagingSource<Int, JobEntity>
 
+    @Query(
+        "SELECT * FROM jobs WHERE state IN $TERMINAL_STATES AND (" +
+            "title LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "request_json LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "COALESCE(actual_resolution, '') LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "detail LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "error LIKE '%' || :escapedQuery || '%' ESCAPE '\\'" +
+            ") ORDER BY updated_at DESC",
+    )
+    fun searchHistoryPagingSource(escapedQuery: String): PagingSource<Int, JobEntity>
+
     @Query("SELECT COUNT(*) FROM jobs WHERE state IN $TERMINAL_STATES")
     fun terminalCount(): Int
 
+    @Query(
+        "SELECT COUNT(*) FROM jobs WHERE state IN $TERMINAL_STATES AND (" +
+            "title LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "request_json LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "COALESCE(actual_resolution, '') LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "detail LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "error LIKE '%' || :escapedQuery || '%' ESCAPE '\\'" +
+            ")",
+    )
+    fun searchTerminalCount(escapedQuery: String): Int
+
     @Query("SELECT id FROM jobs WHERE state IN $TERMINAL_STATES")
     fun terminalIds(): List<String>
+
+    @Query(
+        "SELECT id FROM jobs WHERE state IN $TERMINAL_STATES AND (" +
+            "title LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "request_json LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "COALESCE(actual_resolution, '') LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "detail LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "error LIKE '%' || :escapedQuery || '%' ESCAPE '\\'" +
+            ")",
+    )
+    fun searchTerminalIds(escapedQuery: String): List<String>
 
     @Query("SELECT COUNT(*) FROM jobs WHERE state NOT IN $TERMINAL_STATES")
     fun activeCount(): Int
@@ -160,4 +193,29 @@ interface MigrationDao {
 
     @Query("SELECT * FROM migration_records ORDER BY id")
     fun records(): List<MigrationRecordEntity>
+}
+
+@Dao
+interface DownloadSegmentDao {
+    @Query("SELECT * FROM download_segments WHERE job_id = :jobId ORDER BY segment_index ASC")
+    fun forJob(jobId: String): List<DownloadSegmentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insertAll(segments: List<DownloadSegmentEntity>)
+
+    @Query(
+        "UPDATE download_segments " +
+            "SET downloaded_bytes = :downloadedBytes, completed = :completed, updated_at = :updatedAt " +
+            "WHERE job_id = :jobId AND segment_index = :segmentIndex",
+    )
+    fun updateProgress(
+        jobId: String,
+        segmentIndex: Int,
+        downloadedBytes: Long,
+        completed: Boolean,
+        updatedAt: Long,
+    )
+
+    @Query("DELETE FROM download_segments WHERE job_id = :jobId")
+    fun deleteForJob(jobId: String)
 }

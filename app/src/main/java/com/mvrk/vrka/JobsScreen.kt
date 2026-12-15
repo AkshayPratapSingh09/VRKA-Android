@@ -24,14 +24,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -84,6 +88,10 @@ internal fun JobsScreen(
     totalJobCount: Int = jobs.size,
     onLoadAllIds: (suspend () -> List<String>)? = null,
     onCancel: (String) -> Unit,
+    onPause: ((String) -> Unit)? = null,
+    onResume: ((String) -> Unit)? = null,
+    onPauseAll: (() -> Unit)? = null,
+    onResumeAll: (() -> Unit)? = null,
     onRetry: (String) -> Unit,
     onOpen: (String) -> Unit,
     onShare: (String) -> Unit,
@@ -96,11 +104,19 @@ internal fun JobsScreen(
     onClear: (() -> Unit)? = null,
     onShowFallback: ((String) -> Unit)? = null,
     onSetDestination: ((String, String) -> Unit)? = null,
+    searchQuery: String = "",
+    onSearchQueryChange: ((String) -> Unit)? = null,
+    searchPlaceholder: String = "",
+    hasUnfilteredJobs: Boolean = (if (pagedJobs != null) totalJobCount else jobs.size) > 0 || searchQuery.isNotBlank(),
 ) {
     val context = LocalContext.current
     val isHistory = onClear != null || onClearAll != null
     val scope = rememberCoroutineScope()
-    val displayCount = if (pagedJobs != null) totalJobCount else jobs.size
+    val filteredJobs = remember(jobs, searchQuery, pagedJobs) {
+        if (pagedJobs != null || searchQuery.isBlank()) jobs
+        else jobs.filter { DownloadJobSearch.matches(it, searchQuery) }
+    }
+    val displayCount = if (pagedJobs != null) totalJobCount else filteredJobs.size
     var pendingFolderJobId by remember { mutableStateOf<String?>(null) }
     var isSelectionMode by remember { mutableStateOf(false) }
     var selectedJobIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -140,6 +156,8 @@ internal fun JobsScreen(
                 }
             },
             onCancel = { onCancel(job.id) },
+            onPause = onPause?.let { fn -> { fn(job.id) } },
+            onResume = onResume?.let { fn -> { fn(job.id) } },
             onRetry = { onRetry(job.id) },
             onOpen = onOpen,
             onShare = onShare,
@@ -177,7 +195,7 @@ internal fun JobsScreen(
                                 selectedJobIds = emptySet()
                             } else {
                                 scope.launch {
-                                    selectedJobIds = (onLoadAllIds?.invoke() ?: jobs.map { it.id }).toSet()
+                                    selectedJobIds = (onLoadAllIds?.invoke() ?: filteredJobs.map { it.id }).toSet()
                                 }
                             }
                         },
@@ -215,8 +233,49 @@ internal fun JobsScreen(
                             color = VrkaTokens.TextSecondary,
                         )
                     }
+                } else if (!isHistory && filteredJobs.isNotEmpty()) {
+                    val hasPausable = filteredJobs.any {
+                        !it.state.isTerminal &&
+                            it.state != JobState.PAUSED &&
+                            it.state != JobState.POSTPROCESSING &&
+                            it.state != JobState.WAITING_FOR_USER &&
+                            !it.publishStarted
+                    }
+                    val hasPaused = filteredJobs.any { it.state == JobState.PAUSED }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (hasPausable && onPauseAll != null) {
+                            VrkaTextButton(
+                                text = stringResource(R.string.btn_pause_all),
+                                onClick = onPauseAll,
+                                color = VrkaTokens.AccentLight,
+                            )
+                        }
+                        if (hasPaused && onResumeAll != null) {
+                            VrkaTextButton(
+                                text = stringResource(R.string.btn_resume_all),
+                                onClick = onResumeAll,
+                                color = VrkaTokens.AccentLight,
+                            )
+                        }
+                    }
                 }
             }
+        }
+
+        if (onSearchQueryChange != null && (hasUnfilteredJobs || displayCount > 0 || searchQuery.isNotBlank())) {
+            JobsSearchBar(
+                query = searchQuery,
+                placeholder = searchPlaceholder.ifBlank {
+                    if (isHistory) stringResource(R.string.search_history_hint)
+                    else stringResource(R.string.search_queue_hint)
+                },
+                onQueryChange = onSearchQueryChange,
+                onClear = { onSearchQueryChange("") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 10.dp),
+            )
         }
 
         if (isSelectionMode && selectedJobIds.isNotEmpty()) {
@@ -240,7 +299,48 @@ internal fun JobsScreen(
             }
         }
 
-        if (displayCount == 0) {
+        if (displayCount == 0 && searchQuery.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 72.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_search),
+                        contentDescription = null,
+                        tint = VrkaTokens.TextTertiary,
+                        modifier = Modifier.size(36.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.search_downloads_empty_title),
+                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = VrkaMonoFamily),
+                        fontWeight = FontWeight.Bold,
+                        color = VrkaTokens.TextPrimary,
+                    )
+                    Text(
+                        text = stringResource(R.string.search_downloads_empty_desc, searchQuery.trim()),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = VrkaMonoFamily),
+                        color = VrkaTokens.TextSecondary,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                    if (onSearchQueryChange != null) {
+                        VrkaOutlinedButton(
+                            text = stringResource(R.string.btn_clear_search),
+                            onClick = { onSearchQueryChange("") },
+                            height = 34.dp,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        )
+                    }
+                }
+            }
+        } else if (displayCount == 0) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -307,6 +407,8 @@ internal fun JobsScreen(
                             selectedJobIds = setOf(job.id)
                         },
                         onCancel = { onCancel(job.id) },
+                        onPause = onPause?.let { fn -> { fn(job.id) } },
+                        onResume = onResume?.let { fn -> { fn(job.id) } },
                         onRetry = { onRetry(job.id) },
                         onOpen = onOpen,
                         onShare = onShare,
@@ -324,7 +426,7 @@ internal fun JobsScreen(
                         pagedJobs[index]?.let { renderCard(it) }
                     }
                 } else {
-                    items(jobs, key = DownloadJob::id) { job ->
+                    items(filteredJobs, key = DownloadJob::id) { job ->
                         renderCard(job)
                     }
                 }
@@ -379,16 +481,17 @@ internal fun JobsScreen(
                                 },
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = VrkaTokens.Destructive),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(44.dp),
+                                    .heightIn(min = 44.dp),
                             ) {
                                 Text(
                                     text = stringResource(R.string.btn_delete_file_and_record),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    maxLines = 2,
                                 )
                             }
 
@@ -408,15 +511,15 @@ internal fun JobsScreen(
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = VrkaTokens.TextPrimary),
                                     modifier = Modifier
                                         .weight(1.35f)
-                                        .height(42.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                        .heightIn(min = 42.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                 ) {
                                     Text(
                                         text = stringResource(R.string.btn_remove_record_only),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        softWrap = false,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                        maxLines = 2,
                                     )
                                 }
 
@@ -426,15 +529,15 @@ internal fun JobsScreen(
                                     colors = ButtonDefaults.textButtonColors(contentColor = VrkaTokens.TextSecondary),
                                     modifier = Modifier
                                         .weight(0.65f)
-                                        .height(42.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        .heightIn(min = 42.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                 ) {
                                     Text(
                                         text = stringResource(R.string.btn_cancel),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        softWrap = false,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                        maxLines = 2,
                                     )
                                 }
                             }
@@ -566,7 +669,9 @@ internal fun JobsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { clearAllDeleteFilesChecked = !clearAllDeleteFilesChecked },
+                            .vrkaClickable(shape = RoundedCornerShape(8.dp)) {
+                                clearAllDeleteFilesChecked = !clearAllDeleteFilesChecked
+                            },
                     ) {
                         Checkbox(
                             checked = clearAllDeleteFilesChecked,
@@ -619,6 +724,8 @@ private fun JobCard(
     onToggleSelect: (() -> Unit)? = null,
     onEnterSelectionMode: (() -> Unit)? = null,
     onCancel: () -> Unit,
+    onPause: (() -> Unit)? = null,
+    onResume: (() -> Unit)? = null,
     onRetry: () -> Unit,
     onOpen: (String) -> Unit,
     onShare: (String) -> Unit,
@@ -628,15 +735,16 @@ private fun JobCard(
 ) {
     val context = LocalContext.current
     val sizeLabel = downloadSizeLabel(context, job)
+    val cardShape = RoundedCornerShape(16.dp)
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = cardShape,
         color = if (isSelected) VrkaTokens.SurfaceInset else VrkaTokens.SurfaceCard,
         border = if (isSelected) BorderStroke(1.5.dp, VrkaTokens.BorderActive) else BorderStroke(0.75.dp, VrkaTokens.BorderSubtle),
         modifier = Modifier
             .fillMaxWidth()
             .then(
                 if (isSelectionMode && onToggleSelect != null) {
-                    Modifier.clickable(onClick = onToggleSelect)
+                    Modifier.vrkaClickable(shape = cardShape, onClick = onToggleSelect)
                 } else {
                     Modifier.combinedClickable(
                         onClick = {
@@ -681,6 +789,8 @@ private fun JobCard(
             ) {
                 AsyncThumbnail(
                     url = job.thumbnailUrl,
+                    jobId = job.id,
+                    outputUris = job.outputUris,
                     modifier = Modifier.fillMaxSize(),
                 )
                 if (!job.durationText.isNullOrBlank()) {
@@ -744,6 +854,7 @@ private fun JobCard(
                         job = job,
                         onRetry = onRetry,
                         onCancel = onCancel,
+                        onResume = onResume,
                         onShowFallback = onShowFallback,
                     )
                 }
@@ -789,60 +900,86 @@ private fun JobCard(
                     )
                 }
 
-                if (job.state == JobState.DOWNLOADING || job.state == JobState.POSTPROCESSING) {
+                if (job.state == JobState.DOWNLOADING ||
+                    job.state == JobState.POSTPROCESSING ||
+                    job.state == JobState.PAUSED
+                ) {
+                    val context = LocalContext.current
+                    val postDeterminate = isDeterminatePostProcessing(job)
+                    val isIndeterminatePost = job.state == JobState.POSTPROCESSING && !postDeterminate
+                    val savingBytesText = savingProgressBytesLabel(context, job)
                     VrkaGlowProgressBar(
-                        progress = job.progress / 100f,
+                        progress = if (isIndeterminatePost) 0f else job.progress / 100f,
                         contentDescription = stringResource(R.string.progress_accessibility_label),
                         trackHeight = 4.dp,
+                        indeterminate = isIndeterminatePost,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 8.dp)
                             .height(4.dp)
                             .clip(RoundedCornerShape(2.dp)),
                     )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    if (!isIndeterminatePost) {
                         val sizeStatus = formatSizeDoneAndLeft(job.downloadedBytes ?: 0L, job.totalBytes)
                         Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.weight(1f, fill = false),
                         ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f, fill = false),
+                            ) {
+                                Text(
+                                    text = "${job.progress.toInt().coerceIn(0, 100)}%",
+                                    fontFamily = VrkaMonoFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = VrkaTokens.AccentLight,
+                                    // The progress bar exposes the same value to TalkBack; hide the
+                                    // duplicate visible percentage node from the semantics tree.
+                                    modifier = Modifier.clearAndSetSemantics { },
+                                )
+                                if (sizeStatus != null && savingBytesText == null) {
+                                    Text(
+                                        text = sizeStatus,
+                                        fontFamily = VrkaMonoFamily,
+                                        fontSize = 10.5.sp,
+                                        color = VrkaTokens.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                             Text(
-                                text = "${job.progress.toInt()}%",
+                                text = when {
+                                    savingBytesText != null -> savingBytesText
+                                    job.state == JobState.PAUSED -> stringResource(R.string.status_paused)
+                                    job.state == JobState.DOWNLOADING &&
+                                        normalizeDownloadSpeedText(job.speed).isBlank() &&
+                                        (job.etaSeconds == null || job.etaSeconds < 0L) &&
+                                        job.detail.contains("refreshing link", true) ->
+                                        stringResource(R.string.status_refreshing_link)
+                                    job.state == JobState.DOWNLOADING &&
+                                        normalizeDownloadSpeedText(job.speed).isBlank() &&
+                                        (job.etaSeconds == null || job.etaSeconds < 0L) &&
+                                        (job.detail.contains("resuming", true) || (job.downloadedBytes ?: 0L) > 0L || job.progress > 0f) ->
+                                        stringResource(R.string.status_resuming)
+                                    else -> listOfNotNull(
+                                        normalizeDownloadSpeedText(job.speed).takeIf(String::isNotBlank),
+                                        job.etaSeconds?.let(::formatEtaCompact),
+                                    ).joinToString(" • ")
+                                },
                                 fontFamily = VrkaMonoFamily,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = VrkaTokens.AccentLight,
-                                modifier = Modifier.clearAndSetSemantics { },
+                                color = VrkaTokens.TextSecondary,
                             )
-                            if (sizeStatus != null) {
-                                Text(
-                                    text = sizeStatus,
-                                    fontFamily = VrkaMonoFamily,
-                                    fontSize = 10.5.sp,
-                                    color = VrkaTokens.TextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
                         }
-                        Text(
-                            text = listOfNotNull(
-                                job.speed.takeIf(String::isNotBlank),
-                                job.etaSeconds?.let(::formatEtaCompact),
-                            ).joinToString(" • "),
-                            fontFamily = VrkaMonoFamily,
-                            fontSize = 11.sp,
-                            color = VrkaTokens.TextSecondary,
-                        )
                     }
-                    if (sizeLabel != null) {
+                    if (sizeLabel != null && savingBytesText == null) {
                         Text(
                             text = sizeLabel,
                             fontFamily = VrkaMonoFamily,
@@ -873,33 +1010,68 @@ private fun JobCard(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = "Tap to retry",
+                            text = stringResource(R.string.action_retry),
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = VrkaSansFamily, fontSize = 10.sp),
                             color = VrkaTokens.AccentLight,
                             modifier = Modifier.padding(start = 6.dp),
                         )
-
-
                     }
                 }
 
-                if (job.state == JobState.WAITING_FOR_USER && onChooseFolder != null) {
-                    VrkaOutlinedButton(
-                        text = "Set Location",
-                        onClick = onChooseFolder,
-                        height = 28.dp,
-                        modifier = Modifier.padding(top = 6.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    )
-                }
-                if (job.state == JobState.BROWSER_FALLBACK && onShowFallback != null) {
-                    VrkaOutlinedButton(
-                        text = "Interact",
-                        onClick = onShowFallback,
-                        height = 28.dp,
-                        modifier = Modifier.padding(top = 6.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    )
+                if (!job.state.isTerminal) {
+                    val showPause = job.state != JobState.PAUSED &&
+                        job.state != JobState.POSTPROCESSING &&
+                        job.state != JobState.WAITING_FOR_USER &&
+                        !job.publishStarted &&
+                        onPause != null
+                    val showResume = job.state == JobState.PAUSED && onResume != null
+                    val showLocation = job.state == JobState.WAITING_FOR_USER && onChooseFolder != null
+                    val showInteract = job.state == JobState.BROWSER_FALLBACK && onShowFallback != null
+                    if (showPause || showResume || showLocation || showInteract) {
+                        Row(
+                            modifier = Modifier.padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (showLocation) {
+                                VrkaOutlinedButton(
+                                    text = stringResource(R.string.action_set_location),
+                                    onClick = onChooseFolder,
+                                    height = 28.dp,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                )
+                            }
+                            if (showInteract) {
+                                VrkaOutlinedButton(
+                                    text = stringResource(R.string.action_interact),
+                                    onClick = onShowFallback,
+                                    height = 28.dp,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                )
+                            }
+                            if (showResume) {
+                                VrkaOutlinedButton(
+                                    text = stringResource(R.string.btn_resume),
+                                    onClick = onResume,
+                                    height = 28.dp,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                )
+                            } else if (showPause) {
+                                VrkaOutlinedButton(
+                                    text = stringResource(R.string.btn_pause),
+                                    onClick = onPause,
+                                    height = 28.dp,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                )
+                            }
+                            VrkaOutlinedButton(
+                                text = stringResource(R.string.btn_cancel),
+                                onClick = onCancel,
+                                height = 28.dp,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -911,6 +1083,7 @@ private fun JobStatusCornerBadge(
     job: DownloadJob,
     onRetry: () -> Unit,
     onCancel: () -> Unit,
+    onResume: (() -> Unit)? = null,
     onShowFallback: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -1007,6 +1180,23 @@ private fun JobStatusCornerBadge(
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
                     fontFamily = VrkaSansFamily,
+                )
+            }
+        }
+        JobState.PAUSED -> {
+            Box(
+                modifier = modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(VrkaTokens.Warning.copy(alpha = 0.2f))
+                    .let { base -> if (onResume != null) base.clickable(onClick = onResume) else base },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(if (onResume != null) R.drawable.ic_play_arrow else R.drawable.ic_pause),
+                    contentDescription = stringResource(R.string.btn_resume),
+                    tint = VrkaTokens.Warning,
+                    modifier = Modifier.size(12.dp),
                 )
             }
         }
@@ -1196,7 +1386,7 @@ private fun stateColor(state: JobState): Color = when (state) {
     JobState.DONE -> VrkaTokens.Success
     JobState.FAILED -> VrkaTokens.Error
     JobState.CANCELLED -> VrkaTokens.TextTertiary
-    JobState.WAITING_FOR_USER, JobState.BROWSER_FALLBACK -> VrkaTokens.Warning
+    JobState.WAITING_FOR_USER, JobState.BROWSER_FALLBACK, JobState.PAUSED -> VrkaTokens.Warning
     else -> VrkaTokens.AccentLight
 }
 
@@ -1214,4 +1404,79 @@ internal fun formatSizeDoneAndLeft(downloadedBytes: Long, totalBytes: Long): Str
         return "${com.mvrk.vrka.engine.UnifiedProgressSnapshot.formatBytes(downloadedBytes)} done"
     }
     return null
+}
+
+@Composable
+private fun JobsSearchBar(
+    query: String,
+    placeholder: String,
+    onQueryChange: (String) -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = VrkaTokens.SurfaceCard,
+        border = BorderStroke(
+            0.75.dp,
+            if (query.isNotEmpty()) VrkaTokens.BorderActive.copy(alpha = 0.5f) else VrkaTokens.BorderSubtle,
+        ),
+        modifier = modifier.heightIn(min = 46.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_search),
+                contentDescription = placeholder,
+                tint = VrkaTokens.AccentLight,
+                modifier = Modifier.size(17.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = VrkaTokens.TextTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = VrkaTokens.TextPrimary),
+                    cursorBrush = SolidColor(VrkaTokens.Accent),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (query.isNotEmpty()) {
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(VrkaTokens.SurfaceElevated)
+                        .border(BorderStroke(0.75.dp, VrkaTokens.BorderSubtle), CircleShape)
+                        .vrkaClickable(shape = CircleShape, onClick = onClear),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = stringResource(R.string.btn_clear_search),
+                        tint = VrkaTokens.TextSecondary,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+            }
+        }
+    }
 }

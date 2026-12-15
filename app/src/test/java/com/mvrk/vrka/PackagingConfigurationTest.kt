@@ -28,8 +28,8 @@ class PackagingConfigurationTest {
 
     @Test
     fun releaseVersionConfigurationIsPreserved() {
-        assertTrue(buildFile.contains("versionCode = 50105"))
-        assertTrue(buildFile.contains("versionName = \"5.1.5\""))
+        assertTrue(buildFile.contains("versionCode = 50300"))
+        assertTrue(buildFile.contains("versionName = \"5.3.0\""))
         assertTrue(buildFile.contains("applicationId = \"com.mvrk.vrka\""))
     }
 

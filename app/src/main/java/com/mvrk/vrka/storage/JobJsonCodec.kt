@@ -49,6 +49,10 @@ internal object JobJsonCodec {
         .put("destinationTreeUri", request.destinationTreeUri)
         .put("playlistGroupId", request.playlistGroupId)
         .put("playlistItemId", request.playlistItemId)
+        .put("playlistTitle", request.playlistTitle)
+        .put("fromBrowserFallback", request.fromBrowserFallback)
+        .put("browserTabTitle", request.browserTabTitle)
+        .put("explicitFilename", request.explicitFilename)
         .toString()
 
     fun decodeRequest(text: String): DownloadRequest {
@@ -99,6 +103,16 @@ internal object JobJsonCodec {
             destinationTreeUri = if (json.isNull("destinationTreeUri")) null else json.optString("destinationTreeUri").takeIf { it.isNotBlank() },
             playlistGroupId = if (json.isNull("playlistGroupId")) null else json.optString("playlistGroupId").takeIf { it.isNotBlank() && it != "null" },
             playlistItemId = if (json.isNull("playlistItemId")) null else json.optString("playlistItemId").takeIf { it.isNotBlank() && it != "null" },
+            playlistTitle = json.optString("playlistTitle"),
+            fromBrowserFallback = json.optBoolean("fromBrowserFallback", false),
+            browserTabTitle = com.mvrk.vrka.GeckoMediaBridge.sanitizeTextField(
+                json.optString("browserTabTitle"),
+                com.mvrk.vrka.GeckoMediaBridge.MAX_TITLE_CHARS,
+            ),
+            explicitFilename = com.mvrk.vrka.GeckoMediaBridge.sanitizeTextField(
+                json.optString("explicitFilename"),
+                com.mvrk.vrka.GeckoMediaBridge.MAX_TITLE_CHARS,
+            ),
         )
     }
 

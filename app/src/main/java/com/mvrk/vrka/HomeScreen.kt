@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -96,7 +98,7 @@ internal fun HomeScreen(
     var embedSubtitles by remember { mutableStateOf(true) }
     var subtitleLanguages by remember { mutableStateOf("en.*") }
     var embedMetadata by remember { mutableStateOf(true) }
-    var embedThumbnail by remember { mutableStateOf(true) }
+    var embedThumbnail by remember(settings.defaultEmbedThumbnail) { mutableStateOf(settings.defaultEmbedThumbnail) }
     var sponsorBlock by remember { mutableStateOf(false) }
     var sponsorCategories by remember { mutableStateOf("sponsor,selfpromo,interaction") }
     var trimStart by remember { mutableStateOf("") }
@@ -188,6 +190,18 @@ internal fun HomeScreen(
             return
         }
         requestSizeEstimate(request, forceRefresh = false)
+    }
+
+    LaunchedEffect(initialUrl) {
+        val incoming = initialUrl?.trim()
+        if (!incoming.isNullOrBlank()) {
+            url = incoming
+            validation = ""
+            if (PlaylistRouting.isPurePlaylistUrl(incoming)) {
+                playlist = true
+            }
+            onInitialUrlConsumed()
+        }
     }
 
     // Warm the metadata cache as soon as the URL and options describe a valid request. The
@@ -317,6 +331,7 @@ internal fun HomeScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
+            .imePadding()
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
         Row(
@@ -337,7 +352,7 @@ internal fun HomeScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp)
+                .heightIn(min = 54.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(VrkaTokens.SurfaceCard)
                 .border(
@@ -345,7 +360,7 @@ internal fun HomeScreen(
                     if (validation.isNotBlank()) VrkaTokens.Error else VrkaTokens.BorderSubtle,
                     RoundedCornerShape(16.dp),
                 )
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             Row(
@@ -385,7 +400,7 @@ internal fun HomeScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = VrkaTokens.TextTertiary,
                                 maxLines = 1,
-                                softWrap = false,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             )
                         }
                         innerTextField()
@@ -393,23 +408,29 @@ internal fun HomeScreen(
                 )
                 Spacer(Modifier.width(8.dp))
                 if (url.isNotEmpty()) {
-                    Surface(
-                        onClick = {
-                            url = ""
-                            validation = ""
-                        },
-                        shape = CircleShape,
-                        color = VrkaTokens.SurfaceElevated,
-                        border = BorderStroke(0.75.dp, VrkaTokens.BorderSubtle),
-                        modifier = Modifier.size(28.dp),
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .vrkaClickable(shape = CircleShape) {
+                                url = ""
+                                validation = ""
+                            },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_close),
-                                contentDescription = stringResource(R.string.btn_clear),
-                                tint = VrkaTokens.TextSecondary,
-                                modifier = Modifier.size(13.dp),
-                            )
+                        Surface(
+                            shape = CircleShape,
+                            color = VrkaTokens.SurfaceElevated,
+                            border = BorderStroke(0.75.dp, VrkaTokens.BorderSubtle),
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_close),
+                                    contentDescription = stringResource(R.string.btn_clear),
+                                    tint = VrkaTokens.TextSecondary,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
                         }
                     }
                 } else {
@@ -660,8 +681,7 @@ internal fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { advanced = !advanced }
+                    .vrkaClickable(shape = RoundedCornerShape(8.dp)) { advanced = !advanced }
                     .padding(horizontal = 4.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -745,7 +765,7 @@ internal fun HomeScreen(
                     if (playlist) {
                         if (PlaylistRouting.isPurePlaylistUrl(url) && metadata == null) {
                             Text(
-                                "Loading playlist items...",
+                                stringResource(R.string.playlist_loading_items),
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = VrkaMonoFamily),
                                 color = VrkaTokens.AccentLight,
                                 modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
@@ -781,7 +801,7 @@ internal fun HomeScreen(
                             Text(
                                 stringResource(
                                     R.string.metadata_subtitles_available,
-                                    subtitleSummary(snapshot),
+                                    subtitleSummary(snapshot, LocaleHelper.activeLocale(context)),
                                 ),
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontFamily = VrkaMonoFamily,
@@ -810,7 +830,7 @@ internal fun HomeScreen(
                     OptionToggle(stringResource(R.string.opt_embed_metadata), embedMetadata) {
                         embedMetadata = it
                     }
-                    if (mode == MediaMode.VIDEO || (mode == MediaMode.AUDIO && audioFormat != AudioFormat.WAV)) {
+                    if (mode == MediaMode.VIDEO || audioFormat != AudioFormat.WAV) {
                         OptionToggle(stringResource(R.string.opt_embed_thumbnail), embedThumbnail) {
                             embedThumbnail = it
                         }
@@ -1038,6 +1058,25 @@ internal fun HomeScreen(
                             }
                             else -> {}
                         }
+                        if (HeaderValidation.isSensitiveHeader(k)) {
+                            if (k.trim().equals("Cookie", ignoreCase = true)) {
+                                if (!url.trim().startsWith("https://", ignoreCase = true)) {
+                                    headerError = context.resources.getString(
+                                        R.string.error_invalid_header_name,
+                                        k,
+                                        "Cookies require an HTTPS URL and cannot be sent over cleartext HTTP.",
+                                    )
+                                    break
+                                }
+                            } else {
+                                headerError = context.resources.getString(
+                                    R.string.error_invalid_header_name,
+                                    k,
+                                    "Credential headers cannot be safely scoped globally in yt-dlp; use Browser Fallback instead.",
+                                )
+                                break
+                            }
+                        }
                         when (val r = HeaderValidation.validateHeaderValue(v)) {
                             is HeaderValidationResult.Invalid -> {
                                 headerError = context.resources.getString(R.string.error_invalid_header_value, k, r.reason)
@@ -1131,7 +1170,7 @@ internal fun PlaylistChoiceDialog(
         shape = RoundedCornerShape(20.dp),
         title = {
             Text(
-                "Playlist Detected",
+                stringResource(R.string.playlist_detected_title),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = VrkaTokens.TextPrimary,
@@ -1143,7 +1182,7 @@ internal fun PlaylistChoiceDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    "This video link belongs to a playlist. Would you like to download the entire playlist or only this specific video?",
+                    stringResource(R.string.playlist_detected_message),
                     style = MaterialTheme.typography.bodyMedium,
                     color = VrkaTokens.TextSecondary,
                 )
@@ -1154,12 +1193,12 @@ internal fun PlaylistChoiceDialog(
                 onClick = onSelectPlaylist,
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                     containerColor = VrkaTokens.Accent,
-                    contentColor = Color.White,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
                 shape = RoundedCornerShape(12.dp),
             ) {
                 Text(
-                    "Entire Playlist",
+                    stringResource(R.string.playlist_detected_entire),
                     fontWeight = FontWeight.Bold,
                 )
             }
@@ -1171,7 +1210,7 @@ internal fun PlaylistChoiceDialog(
                 shape = RoundedCornerShape(12.dp),
             ) {
                 Text(
-                    "This Video Only",
+                    stringResource(R.string.playlist_detected_single),
                     color = VrkaTokens.TextPrimary,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -1231,8 +1270,7 @@ private fun OptionToggle(label: String, checked: Boolean, onChange: (Boolean) ->
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .clickable { onChange(!checked) }
+            .vrkaClickable(shape = RoundedCornerShape(8.dp)) { onChange(!checked) }
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -1247,7 +1285,7 @@ private fun OptionToggle(label: String, checked: Boolean, onChange: (Boolean) ->
             onCheckedChange = onChange,
             colors = androidx.compose.material3.CheckboxDefaults.colors(
                 checkedColor = VrkaTokens.Accent,
-                checkmarkColor = Color.White,
+                checkmarkColor = MaterialTheme.colorScheme.onPrimary,
             ),
         )
     }
@@ -1447,7 +1485,9 @@ internal fun DownloadConfirmationDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onToggleSkipFuture(!skipFutureEstimates) }
+                            .vrkaClickable(shape = RoundedCornerShape(8.dp)) {
+                                onToggleSkipFuture(!skipFutureEstimates)
+                            }
                             .padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1506,7 +1546,9 @@ internal fun DownloadConfirmationDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onToggleSetDefault(!setAsDefault) }
+                            .vrkaClickable(shape = RoundedCornerShape(8.dp)) {
+                                onToggleSetDefault(!setAsDefault)
+                            }
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1533,7 +1575,7 @@ internal fun DownloadConfirmationDialog(
                     OutputPublisher.isDestinationValid(context, destinationUri),
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                     containerColor = VrkaTokens.Accent,
-                    contentColor = Color.White,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
                 shape = RoundedCornerShape(12.dp),
             ) {

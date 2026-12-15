@@ -19,6 +19,7 @@ enum class JobState {
     PREPARING,
     WAITING_FOR_USER,
     BROWSER_FALLBACK,
+    PAUSED,
     DOWNLOADING,
     POSTPROCESSING,
     DONE,
@@ -37,6 +38,7 @@ enum class JobState {
             PREPARING -> "Preparing"
             WAITING_FOR_USER -> "Waiting for you"
             BROWSER_FALLBACK -> "Browser fallback"
+            PAUSED -> "Paused"
             DOWNLOADING -> "Downloading"
             POSTPROCESSING -> "Finishing"
             DONE -> "Complete"
@@ -87,8 +89,100 @@ enum class FontPreference(val label: String) {
 }
 
 enum class ThemeMode(val label: String) {
+    SYSTEM("System default"),
     LIGHT("Light"),
     DARK("Dark"),
+}
+
+/**
+ * Round 3 Part B2: one setting replaces the old Live Alerts toggle plus the old panel-style
+ * choice. The app posts exactly one notification per download, either the Android 16 Live alert
+ * (status bar pill plus one card) or the classic progress notification.
+ */
+enum class DownloadAlertStyle {
+    LIVE,
+    CLASSIC,
+}
+
+internal object DownloadAlertStylePolicy {
+    private const val ANDROID_16_SDK = 36
+
+    fun freshInstallDefault(sdkInt: Int): DownloadAlertStyle =
+        if (sdkInt >= ANDROID_16_SDK) DownloadAlertStyle.LIVE else DownloadAlertStyle.CLASSIC
+
+    /**
+     * Pure migration from the two Round 2 settings:
+     * old Live Alerts toggle OFF -> CLASSIC, old toggle ON (any panel style) -> LIVE.
+     * A stored Round 3 value wins; a fresh install follows the platform default.
+     */
+    fun migrate(
+        storedStyle: String?,
+        legacyLiveAlertsEnabled: Boolean?,
+        sdkInt: Int,
+    ): DownloadAlertStyle {
+        DownloadAlertStyle.entries.firstOrNull { it.name == storedStyle }?.let { return it }
+        return when (legacyLiveAlertsEnabled) {
+            false -> DownloadAlertStyle.CLASSIC
+            true -> DownloadAlertStyle.LIVE
+            null -> freshInstallDefault(sdkInt)
+        }
+    }
+
+    /** LIVE only when the user picked it, the platform is Android 16+ and Android allows it. */
+    fun effective(
+        style: DownloadAlertStyle,
+        sdkInt: Int,
+        systemAllowsPromotion: Boolean,
+    ): DownloadAlertStyle = if (
+        style == DownloadAlertStyle.LIVE &&
+        sdkInt >= ANDROID_16_SDK &&
+        systemAllowsPromotion
+    ) {
+        DownloadAlertStyle.LIVE
+    } else {
+        DownloadAlertStyle.CLASSIC
+    }
+}
+
+enum class UpdateCheckFrequency(val label: String) {
+    EVERY_LAUNCH("On every launch"),
+    DAILY("Once a day"),
+    WEEKLY("Once a week"),
+    MANUAL_ONLY("Manual only"),
+}
+
+internal object UpdateCheckSchedulePolicy {
+    const val DAY_MILLIS = 24L * 60L * 60L * 1000L
+    const val WEEK_MILLIS = 7L * DAY_MILLIS
+
+    fun shouldRunAutomaticCheck(
+        frequency: UpdateCheckFrequency,
+        lastCheckMillis: Long,
+        nowMillis: Long,
+        checkedThisLaunch: Boolean = false,
+    ): Boolean = when (frequency) {
+        UpdateCheckFrequency.MANUAL_ONLY -> false
+        UpdateCheckFrequency.EVERY_LAUNCH -> !checkedThisLaunch
+        UpdateCheckFrequency.DAILY -> lastCheckMillis <= 0L || (nowMillis - lastCheckMillis) >= DAY_MILLIS
+        UpdateCheckFrequency.WEEKLY -> lastCheckMillis <= 0L || (nowMillis - lastCheckMillis) >= WEEK_MILLIS
+    }
+
+    fun shouldShowStartupDialog(
+        frequency: UpdateCheckFrequency,
+        dismissedTimestamp: Long,
+        dismissedSignature: String,
+        currentSignature: String,
+        nowMillis: Long,
+        snoozeWindowMillis: Long = DAY_MILLIS,
+    ): Boolean = when (frequency) {
+        UpdateCheckFrequency.MANUAL_ONLY -> false
+        UpdateCheckFrequency.EVERY_LAUNCH -> true
+        UpdateCheckFrequency.DAILY, UpdateCheckFrequency.WEEKLY -> {
+            dismissedTimestamp <= 0L ||
+                dismissedSignature != currentSignature ||
+                (nowMillis - dismissedTimestamp) >= snoozeWindowMillis
+        }
+    }
 }
 
 enum class UpdatePreference(val label: String) {
@@ -130,9 +224,13 @@ data class DownloadRequest(
     val playlistItemId: String? = null,
     val playlistItemIndex: Int? = null,
     val playlistItemCount: Int? = null,
+    val playlistTitle: String = "",
     val resolvedMediaUrl: String? = null,
     val resolvedHeaders: Map<String, String> = emptyMap(),
     val resolvedHeadersOrigin: String = "",
+    val fromBrowserFallback: Boolean = false,
+    val browserTabTitle: String = "",
+    val explicitFilename: String = "",
 )
 
 @Immutable
@@ -143,6 +241,7 @@ data class PlaylistItem(
     val playlistItemCount: Int,
     val playlistItemId: String = UUID.randomUUID().toString(),
     val estimate: SizeEstimate? = null,
+    val playlistTitle: String = "",
 )
 
 object PlaylistRouting {
@@ -201,6 +300,27 @@ object PlaylistRouting {
         if (!isYouTubeHost(uri.host)) return null
         val listId = uri.getQueryParameter("list")?.trim()?.takeIf { it.length >= 2 } ?: return null
         return "https://www.youtube.com/playlist?list=$listId"
+    }
+}
+
+object DownloadJobSearch {
+    fun matches(job: DownloadJob, query: String): Boolean {
+        val normalized = query.trim()
+        if (normalized.isEmpty()) return true
+        val terms = normalized.split(Regex("""\s+""")).filter { it.isNotEmpty() }
+        val haystack = buildString {
+            append(job.title).append(' ')
+            append(job.uploader).append(' ')
+            append(job.request.url).append(' ')
+            append(job.request.playlistTitle).append(' ')
+            append(job.actualResolution.orEmpty()).append(' ')
+            append(job.request.quality.label).append(' ')
+            append(job.request.mode.label).append(' ')
+            append(job.request.audioFormat.label).append(' ')
+            append(job.detail).append(' ')
+            append(job.error)
+        }.lowercase()
+        return terms.all { term -> haystack.contains(term.lowercase()) }
     }
 }
 
@@ -263,6 +383,7 @@ data class DownloadJob(
     val recoveryRequired: Boolean = false,
     val legacyVerification: String = "",
     val playlistGroupId: String? = null,
+    val stateGeneration: Long = 0L,
 )
 
 @Immutable

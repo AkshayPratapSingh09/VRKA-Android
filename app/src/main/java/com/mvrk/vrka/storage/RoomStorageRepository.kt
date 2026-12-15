@@ -39,6 +39,7 @@ internal class RoomStorageRepository(
     val jobPersistence: JobPersistence = RoomJobPersistence(this)
     val publicationStore: PublicationStore = RoomPublicationStore(database, this, clock)
     val cleanupStore: CleanupStore = RoomCleanupStore(database, clock)
+    val segmentStore: DownloadSegmentStore = RoomDownloadSegmentStore(database, clock)
 
     suspend fun loadCache(): CacheLoadReport {
         val entities = withContext(Dispatchers.IO) { database.jobDao().all() }
@@ -87,11 +88,38 @@ internal class RoomStorageRepository(
     }
 
     suspend fun activeCount(): Int = withContext(Dispatchers.IO) { database.jobDao().activeCount() }
-    suspend fun terminalCount(): Int = withContext(Dispatchers.IO) { database.jobDao().terminalCount() }
-    suspend fun terminalJobIds(): List<String> = withContext(Dispatchers.IO) { database.jobDao().terminalIds() }
+    suspend fun terminalCount(query: String = ""): Int = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            database.jobDao().terminalCount()
+        } else {
+            database.jobDao().searchTerminalCount(escapeSqlLike(trimmed))
+        }
+    }
 
-    fun historyPagingSource(): PagingSource<Int, DownloadJob> =
-        MappingPagingSource(this, database.jobDao().historyPagingSource())
+    suspend fun terminalJobIds(query: String = ""): List<String> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            database.jobDao().terminalIds()
+        } else {
+            database.jobDao().searchTerminalIds(escapeSqlLike(trimmed))
+        }
+    }
+
+    fun historyPagingSource(query: String = ""): PagingSource<Int, DownloadJob> {
+        val trimmed = query.trim()
+        val source = if (trimmed.isEmpty()) {
+            database.jobDao().historyPagingSource()
+        } else {
+            database.jobDao().searchHistoryPagingSource(escapeSqlLike(trimmed))
+        }
+        return MappingPagingSource(this, source)
+    }
+
+    internal fun escapeSqlLike(query: String): String = query
+        .replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
 
     suspend fun saveJobs(jobs: List<DownloadJob>, pinnedJobIds: Set<String>): JobStoreSaveResult =
         writeMutex.withLock {
@@ -228,6 +256,7 @@ internal class RoomStorageRepository(
             if (unresolved || providerCleanup) {
                 continue
             }
+            database.downloadSegmentDao().deleteForJob(jobId)
             database.publicationOutputDao().deleteForJob(jobId)
             database.publicationBatchDao().deleteForJob(jobId)
             database.attemptDao().deleteForJob(jobId)
@@ -561,13 +590,23 @@ private class RoomJobPersistence(
 
     override fun cachedJobs(): List<DownloadJob> = repository.cachedJobs()
 
-    override fun save(jobs: List<DownloadJob>, pinnedJobIds: Set<String>): JobStoreSaveResult =
-        runBlocking(Dispatchers.IO) { repository.saveJobs(jobs, pinnedJobIds) }
+    override fun save(jobs: List<DownloadJob>, pinnedJobIds: Set<String>): JobStoreSaveResult {
+        RoomBlockingIoGuard.assertNotMainThread("RoomJobPersistence.save")
+        return runBlocking(Dispatchers.IO) { repository.saveJobs(jobs, pinnedJobIds) }
+    }
 
-    override fun deleteJobs(jobIds: Collection<String>): Boolean =
-        runBlocking(Dispatchers.IO) { repository.deleteJobs(jobIds) }
+    override fun deleteJobs(jobIds: Collection<String>): Boolean {
+        RoomBlockingIoGuard.assertNotMainThread("RoomJobPersistence.deleteJobs")
+        return runBlocking(Dispatchers.IO) { repository.deleteJobs(jobIds) }
+    }
 
-    override fun clearTerminal(): Boolean = runBlocking(Dispatchers.IO) { repository.clearTerminal() }
+    override fun clearTerminal(): Boolean {
+        RoomBlockingIoGuard.assertNotMainThread("RoomJobPersistence.clearTerminal")
+        return runBlocking(Dispatchers.IO) { repository.clearTerminal() }
+    }
 
-    override fun clearAll(): Boolean = runBlocking(Dispatchers.IO) { repository.clearAll() }
+    override fun clearAll(): Boolean {
+        RoomBlockingIoGuard.assertNotMainThread("RoomJobPersistence.clearAll")
+        return runBlocking(Dispatchers.IO) { repository.clearAll() }
+    }
 }

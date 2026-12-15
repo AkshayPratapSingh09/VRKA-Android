@@ -12,6 +12,8 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.mvrk.vrka.BuildConfig
 import com.mvrk.vrka.SettingsRepository
+import com.mvrk.vrka.UpdateCheckFrequency
+import com.mvrk.vrka.UpdateCheckSchedulePolicy
 import com.mvrk.vrka.update.security.ReleaseManifest
 import com.mvrk.vrka.update.security.ReleaseManifestVerifier
 import com.mvrk.vrka.worker.AppUpdateDownloadWorker
@@ -43,6 +45,7 @@ class AppUpdateManager(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val apiEndpoint: String = DEFAULT_API_ENDPOINT,
     private val manifestVerifier: ReleaseManifestVerifier = ReleaseManifestVerifier(context),
+    private val remoteBytesFetcher: ((url: String, maxBytes: Int) -> ByteArray)? = null,
 ) {
     private val _checkState = MutableStateFlow<AppUpdateCheckState>(AppUpdateCheckState.Idle)
     val checkState: StateFlow<AppUpdateCheckState> = _checkState.asStateFlow()
@@ -52,6 +55,8 @@ class AppUpdateManager(
 
     private var activeCheckJob: Job? = null
     private var activeDownloadJob: Job? = null
+    @Volatile
+    private var checkedAutomaticallyThisLaunch: Boolean = false
 
     val currentVersion: SemanticVersion by lazy {
         SemanticVersion.parseOrNull(BuildConfig.VERSION_NAME) ?: SemanticVersion(5, 1, 0)
@@ -59,6 +64,17 @@ class AppUpdateManager(
 
     init {
         restoreStateAndObserveWorker()
+    }
+
+    fun hasRestorableUpdate(): Boolean {
+        val prefs = context.getSharedPreferences(AppUpdateDownloadWorker.PREFS_NAME, Context.MODE_PRIVATE)
+        val state = prefs.getString(AppUpdateDownloadWorker.KEY_STATE, null)
+        if (state != AppUpdateDownloadWorker.STATE_READY_TO_INSTALL && state != AppUpdateDownloadWorker.STATE_DOWNLOADING) {
+            return false
+        }
+        val savedVersion = SemanticVersion.parseOrNull(prefs.getString(AppUpdateDownloadWorker.KEY_VERSION, null))
+            ?: return false
+        return savedVersion.isNewerThan(currentVersion)
     }
 
     fun restoreReadyUpdateFlow() {
@@ -265,7 +281,6 @@ class AppUpdateManager(
             .remove(AppUpdateDownloadWorker.KEY_EXPECTED_SIZE)
             .remove(AppUpdateDownloadWorker.KEY_EXPECTED_SHA256)
             .remove(AppUpdateDownloadWorker.KEY_EXPECTED_CERT_SHA256)
-            .remove(AppUpdateDownloadWorker.KEY_METADATA_REVISION)
             .remove(AppUpdateDownloadWorker.KEY_ERROR)
             .commit()
     }
@@ -282,7 +297,10 @@ class AppUpdateManager(
         }
     }
 
-    fun checkForUpdate(isManual: Boolean = false) {
+    fun checkForUpdate(
+        isManual: Boolean = false,
+        frequencyOverride: UpdateCheckFrequency? = null,
+    ) {
         if (_checkState.value is AppUpdateCheckState.Checking) return
 
         val keepReadyUpdateVisible = _downloadState.value is AppUpdateDownloadState.ReadyToInstall
@@ -293,11 +311,23 @@ class AppUpdateManager(
 
             try {
                 val now = System.currentTimeMillis()
+                val loadedSettings = settingsRepository.awaitLatest()
+                val frequency = frequencyOverride ?: loadedSettings.updateCheckFrequency
                 val lastCheck = settingsRepository.getLastAppUpdateCheckTimestamp()
 
-                if (shouldSkipAutomaticCheck(isManual, lastCheck, now)) {
+                if (shouldSkipAutomaticCheck(
+                        isManual = isManual,
+                        lastCheckMillis = lastCheck,
+                        nowMillis = now,
+                        frequency = frequency,
+                        checkedThisLaunch = checkedAutomaticallyThisLaunch,
+                    )
+                ) {
                     _checkState.value = AppUpdateCheckState.Idle
                     return@launch
+                }
+                if (!isManual) {
+                    checkedAutomaticallyThisLaunch = true
                 }
 
                 settingsRepository.setLastAppUpdateCheckTimestamp(now)
@@ -355,7 +385,10 @@ class AppUpdateManager(
         }
     }
 
-    fun downloadAndInstall(release: AppReleaseInfo) {
+    fun downloadAndInstall(
+        release: AppReleaseInfo,
+        wifiOnly: Boolean = settingsRepository.settings.value.updateWifiOnly,
+    ) {
         if (!isValidReleaseForDownload(release)) {
             _downloadState.value = AppUpdateDownloadState.Error("Update release metadata failed security validation")
             return
@@ -389,7 +422,7 @@ class AppUpdateManager(
             workManager.enqueueUniqueWork(
                 AppUpdateDownloadWorker.WORK_NAME,
                 AppUpdateDownloadPolicy.UNIQUE_WORK_POLICY,
-                AppUpdateDownloadPolicy.createWorkRequest(release),
+                AppUpdateDownloadPolicy.createWorkRequest(release, wifiOnly = wifiOnly),
             )
         }.onFailure { error ->
             Log.e(TAG, "Failed to enqueue AppUpdateDownloadWorker: ${error.message}", error)
@@ -451,7 +484,7 @@ class AppUpdateManager(
         }
     }
 
-    private suspend fun fetchLatestRelease(): AppReleaseInfo? = withContext(Dispatchers.IO) {
+    internal suspend fun fetchLatestRelease(): AppReleaseInfo? = withContext(Dispatchers.IO) {
         val jsonStr = httpGet(apiEndpoint)
         val parsedRelease = parseReleaseJson(jsonStr) ?: return@withContext null
 
@@ -460,11 +493,12 @@ class AppUpdateManager(
                 val manifestBytes = httpGetBytes(parsedRelease.manifestDownloadUrl, maxBytes = ReleaseManifest.MAX_MANIFEST_SIZE_BYTES)
                 val signatureBytes = httpGetBytes(parsedRelease.signatureDownloadUrl, maxBytes = 16 * 1024)
 
-                val storedRevision = context.getSharedPreferences(AppUpdateDownloadWorker.PREFS_NAME, Context.MODE_PRIVATE)
-                    .getLong(AppUpdateDownloadWorker.KEY_METADATA_REVISION, 0L)
+                val prefs = context.getSharedPreferences(AppUpdateDownloadWorker.PREFS_NAME, Context.MODE_PRIVATE)
+                val storedRevision = prefs.getLong(AppUpdateDownloadWorker.KEY_METADATA_REVISION, 0L)
 
                 val currentInstalledInfo = context.packageManager.getPackageInfo(context.packageName, 0)
                 val currentCode = packageVersionCode(currentInstalledInfo)
+                val currentVersionName = currentInstalledInfo.versionName ?: BuildConfig.VERSION_NAME
 
                 val manifest = manifestVerifier.verifyAndParseManifest(
                     manifestBytes = manifestBytes,
@@ -473,8 +507,15 @@ class AppUpdateManager(
                     currentInstalledVersionCode = currentCode,
                     currentStoredRevision = storedRevision,
                     expectedReleaseTag = parsedRelease.tagName,
-                    allowOlderVersionCode = true,
+                    allowOlderVersionCode = false,
+                    currentInstalledVersionName = currentVersionName,
                 )
+
+                if (manifest.metadataRevision > storedRevision) {
+                    prefs.edit()
+                        .putLong(AppUpdateDownloadWorker.KEY_METADATA_REVISION, manifest.metadataRevision)
+                        .commit()
+                }
 
                 // Bind cryptographically authenticated manifest to release info
                 return@withContext parsedRelease.copy(
@@ -501,6 +542,10 @@ class AppUpdateManager(
     }
 
     private fun httpGetBytes(urlString: String, maxBytes: Int): ByteArray {
+        remoteBytesFetcher?.let { fetcher ->
+            validateHttpsUrl(urlString)
+            return fetcher(urlString, maxBytes)
+        }
         var currentUrl = urlString
         var redirects = 0
 
@@ -575,7 +620,27 @@ class AppUpdateManager(
         val APK_NAME_PATTERN = Regex("""^VRKA-Android-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\.apk$""")
 
         fun shouldSkipAutomaticCheck(isManual: Boolean, lastCheckMillis: Long, nowMillis: Long): Boolean =
-            !isManual && nowMillis - lastCheckMillis < TWENTY_FOUR_HOURS_MS
+            shouldSkipAutomaticCheck(
+                isManual = isManual,
+                lastCheckMillis = lastCheckMillis,
+                nowMillis = nowMillis,
+                frequency = UpdateCheckFrequency.DAILY,
+                checkedThisLaunch = false,
+            )
+
+        fun shouldSkipAutomaticCheck(
+            isManual: Boolean,
+            lastCheckMillis: Long,
+            nowMillis: Long,
+            frequency: UpdateCheckFrequency,
+            checkedThisLaunch: Boolean = false,
+        ): Boolean =
+            !isManual && !UpdateCheckSchedulePolicy.shouldRunAutomaticCheck(
+                frequency = frequency,
+                lastCheckMillis = lastCheckMillis,
+                nowMillis = nowMillis,
+                checkedThisLaunch = checkedThisLaunch,
+            )
 
         fun resolveCheckState(
             release: AppReleaseInfo?,

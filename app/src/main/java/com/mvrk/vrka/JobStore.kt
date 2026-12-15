@@ -519,14 +519,15 @@ internal class JobStore(
                         JSONObject(request.customHeaders.filterKeys { !HeaderValidation.isSensitiveHeader(it) }),
                     )
                     // Browser handoff URLs and headers stay in memory; they may contain credentials.
-                    .put("destinationTreeUri", request.destinationTreeUri),
+                    .put("destinationTreeUri", request.destinationTreeUri)
+                    .put("playlistTitle", request.playlistTitle),
             )
     }
 
     private fun decode(value: JSONObject, recoverActive: Boolean): DownloadJob? = runCatching {
         val encodedRequest = value.getJSONObject("request")
         val savedState = optionalEnum(value.optString("state"), JobState.FAILED, "state")
-        val keepSavedState = savedState.isTerminal || recoverActive
+        val keepSavedState = savedState.isTerminal || savedState == JobState.PAUSED || recoverActive
         val restoredState = if (keepSavedState) savedState else JobState.FAILED
         val restoredError = if (keepSavedState) {
             value.optString("error")
@@ -598,6 +599,7 @@ internal class JobStore(
                 customHeaders = customHeadersMap,
                 resolvedHeadersOrigin = "",
                 destinationTreeUri = if (encodedRequest.isNull("destinationTreeUri")) null else encodedRequest.optString("destinationTreeUri").takeIf { it.isNotBlank() },
+                playlistTitle = encodedRequest.optString("playlistTitle"),
             ),
             state = restoredState,
             title = value.optString("title"),

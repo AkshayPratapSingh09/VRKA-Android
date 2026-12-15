@@ -1,5 +1,30 @@
 # Device Validation & Subsystem Verification Record — VRKA Android
 
+## v5.3.0 physical-device & emulator status
+
+Validation date: 2026-12-07. Scope: `work/v5.3.0-complete-remediation` (`versionCode = 50300`, `versionName = "5.3.0"`, package `com.mvrk.vrka`). Historical `v5.2.0`..`v5.1.1` records below are preserved unchanged.
+
+- **Maintainer-Reported Physical Device Acceptance (`OnePlus 11`, Android 16, `arm64-v8a`):**
+  - **Browser Fallback page-title filename:** Manually tested on the OnePlus 11 and confirmed working as expected when extracted stream URLs have generic playlist names.
+  - **Single notification & pause stability:** Started a normal YouTube download and paused it; confirmed only one notification remained visible and paused progress stayed static.
+  - **Bundled component versions:** Checked on the OnePlus 11 (`yt-dlp 2026.12.06`, `uBlock Origin 1.77.4`).
+- **Emulator In-Place Upgrade Verification (Host API 36 `16 KB` `x86_64`+`arm64-v8a`):**
+  - Installed official production `VRKA-Android-v5.2.0.apk` (`50200`), cold-launched cleanly, upgraded in-place via `adb install -r VRKA-Android-v5.3.0.apk` (`50300`, `firstInstallTime` preserved), and cold-launched on `PAGESIZE=16384` with `0` fatal runtime crashes.
+- **Maintainer & Hardware Validation Limitations:**
+  - A suitable direct-download HTTP URL has **not yet been manually tested** on the physical OnePlus 11 device; automated tests verify `AdaptiveConcurrencyController`, cooldown coordination, and validator/range bounds, while real-world direct-download acceptance on hardware remains unverified.
+  - Native `arm64-v8a` **16 KB page-size hardware** execution (`FFmpeg` CLI subprocess under `16 KB` native ARM64 Linux kernel) remains unverified locally because only `x86_64` host emulators (using ARM64 translation) are available on the workstation and no physical device was connected over ADB during release packaging.
+
+## v5.2.0 physical-device & hardware status
+
+Validation date: 2026-12-01. Scope: `release/5.2.0` (`versionCode = 50200`, `versionName = "5.2.0"`, package `com.mvrk.vrka`). Historical `v5.1.5`..`v5.1.1` records below are preserved unchanged.
+
+- **Target Device Hardware:** Physical **OnePlus 11 5G** (`CPH2447`) running official **Android 16** (`SDK 36`, `arm64-v8a`).
+- **Maintainer-Reported Physical Device Validation (`devRelease`, Round 9 & earlier rounds):**
+  - Maintainer tested Round 9 `devRelease` on physical hardware and confirmed the application works well, including successful end-to-end Browser Fallback downloads on both previously failing target behaviors restored in Round 8.
+  - Prior physical `devRelease` install checks (`adb install -r`, `versionCode=50200`, `versionName=5.2.0`) confirmed clean cold launch (`0` crash logcat entries), Android 16 `POST_PROMOTED_NOTIFICATIONS` readiness, `vrka_downloads`/`vrka_live_alerts` channel separation, and `uBlock Origin` private GeckoView readiness on hardware.
+- **Scope Boundary & Pending Owner Checks:**
+  - Engineering release-preparation agents did not run `connectedDebugAndroidTest` on a connected phone or execute an interactive production `v5.1.5 -> v5.2.0` upgrade on device; automated `connectedDebugAndroidTest` instrumentation on hardware remains separate from host unit/lint/build verification, and physical `v5.1.5 -> v5.2.0` in-place production APK upgrade verification belongs to maintainer release signoff.
+
 ## v5.1.5 physical hardware & device instrumentation verification
 
 Validation date: 2026-11-13. Scope: local uncommitted `v5.1.5` remediation tree (`50105` / `"5.1.5"`) starting from commit `61b0fe4f037448756e0f87cf09cd60095e2d60da`.
@@ -151,7 +176,7 @@ Subsystem testing is classified into seven rigorous categories:
      - Downloaded *Big Buck Bunny* in Audio mode (MP3, 320 kbps), successfully publishing the `25.7 MiB` MP3 file to `Downloads/VRKA`.
   6. **Queue & Multi-Task Sequential Concurrency**:
      - Verified multi-job queue operation where *Tears of Steel* transferred actively at `8.72 MiB/s` (`148.0 MiB / ~171.9 MiB`) while subsequent jobs remained properly queued.
-  7. **MissAV Stream Classification (Neutral Media Stage)**:
+  7. **Stream Classification (Neutral Media Stage)**:
      - Under live testing with ambiguous/muxed media streams where earlier versions incorrectly reported "Downloading audio", the active transfer correctly displayed the neutral `"Downloading media"` stage.
   8. **Clean Full-Resolution Screenshots**:
      - High-resolution physical UI verification performed on physical OnePlus 11.
