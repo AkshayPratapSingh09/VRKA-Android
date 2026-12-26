@@ -50,6 +50,11 @@ internal class VrkaPlaybackHost(
     private val _inPip = MutableStateFlow(false)
     val inPip: StateFlow<Boolean> = _inPip.asStateFlow()
 
+    enum class VideoRotation { Free, Landscape, Portrait }
+
+    private val _videoRotation = MutableStateFlow(VideoRotation.Free)
+    val videoRotation: StateFlow<VideoRotation> = _videoRotation.asStateFlow()
+
     private var demotedToAudioOnly = false
     private var serviceStartedForItem = false
 
@@ -93,15 +98,35 @@ internal class VrkaPlaybackHost(
 
     fun closeNowPlaying() {
         _videoFullscreen.value = false
+        _videoRotation.value = VideoRotation.Free
         _nowPlayingExpanded.value = false
     }
 
     fun setFullscreen(fullscreen: Boolean) {
         _videoFullscreen.value = fullscreen
+        if (!fullscreen) {
+            _videoRotation.value = VideoRotation.Free
+        }
+    }
+
+    fun setVideoRotation(rotation: VideoRotation) {
+        _videoRotation.value = rotation
+    }
+
+    fun toggleScreenOrientation(currentlyLandscape: Boolean) {
+        _videoRotation.value = if (currentlyLandscape) {
+            VideoRotation.Portrait
+        } else {
+            VideoRotation.Landscape
+        }
     }
 
     fun attachVideoContainer(container: ViewGroup?) {
         player.attachVideoContainer(container)
+    }
+
+    fun detachVideoContainerIfMatches(container: ViewGroup) {
+        player.detachVideoContainerIfMatches(container)
     }
 
     fun autoEnterPipEligible(): Boolean {

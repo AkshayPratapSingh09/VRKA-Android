@@ -3,6 +3,8 @@ package com.mvrk.vrka.player.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -54,18 +56,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -302,10 +310,14 @@ internal fun VrkaNowPlayingOverlay(
     val sleepAfterCurrent by player.sleepAfterCurrent.collectAsStateWithLifecycle()
     val fullscreen by playbackHost.videoFullscreen.collectAsStateWithLifecycle()
     val inPip by playbackHost.inPip.collectAsStateWithLifecycle()
+    val videoRotation by playbackHost.videoRotation.collectAsStateWithLifecycle()
 
     val current = queue.currentItem
     val currentLocal = current as? PlayableItem.LocalMedia
     val videoShown = showsVideo(config, quality)
+    val configuration = LocalConfiguration.current
+    val isCurrentlyLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val onRotateScreen = { playbackHost.toggleScreenOrientation(isCurrentlyLandscape) }
 
     LaunchedEffect(current) {
         if (current == null) {
@@ -323,6 +335,17 @@ internal fun VrkaNowPlayingOverlay(
 
     val context = LocalContext.current
     val view = LocalView.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
+    SyncScreenOrientation(
+        videoRotation = videoRotation,
+        fullscreen = fullscreen,
+        enabled = !inPip,
+    )
     DisposableEffect(fullscreen) {
         val activity = context.findActivity()
         val window = activity?.window
@@ -352,79 +375,78 @@ internal fun VrkaNowPlayingOverlay(
         }
     }
 
+    val currentState by rememberUpdatedState(current)
+    val videoShownState by rememberUpdatedState(videoShown)
+    val captionLinesState by rememberUpdatedState(captionLines)
+    val statusState by rememberUpdatedState(status)
+    val currentLocalState by rememberUpdatedState(currentLocal)
+    val mediaStage = remember(playbackHost) {
+        movableContentOf { overlayContent: (@Composable () -> Unit)? ->
+            MediaStageBox(
+                playbackHost = playbackHost,
+                player = player,
+                current = currentState,
+                videoShown = videoShownState,
+                captionLines = captionLinesState,
+                status = statusState,
+                overlayControls = overlayContent,
+                onTapSurface = {
+                    overlayVisible = !overlayVisible
+                    overlayPokeGen++
+                },
+                onRetry = { player.play() },
+                onOpenExternal = { currentLocalState?.uri?.let(onOpenExternal) },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+
     if (inPip) {
         Box(
             modifier = modifier
                 .fillMaxSize()
                 .background(Color.Black),
         ) {
-            MediaStageBox(
-                playbackHost = playbackHost,
-                player = player,
-                current = current,
-                videoShown = videoShown,
-                captionLines = captionLines,
-                status = status,
-                overlayControls = null,
-                onTapSurface = {},
-                onRetry = { player.play() },
-                onOpenExternal = { currentLocal?.uri?.let(onOpenExternal) },
-                modifier = Modifier.fillMaxSize(),
-            )
+            mediaStage(null)
         }
-        return
-    }
-
-    val bgColor = if (fullscreen) Color.Black else VrkaTokens.BackgroundAmoled
-    Surface(
-        modifier = modifier.fillMaxSize(),
-        color = bgColor,
-    ) {
+    } else {
+        val bgColor = if (fullscreen) Color.Black else VrkaTokens.BackgroundAmoled
+        Surface(
+            modifier = modifier.fillMaxSize(),
+            color = bgColor,
+        ) {
         if (fullscreen) {
             Box(Modifier.fillMaxSize()) {
-                MediaStageBox(
-                    playbackHost = playbackHost,
-                    player = player,
-                    current = current,
-                    videoShown = videoShown,
-                    captionLines = captionLines,
-                    status = status,
-                    onTapSurface = {
-                        overlayVisible = !overlayVisible
-                        overlayPokeGen++
-                    },
-                    onRetry = { player.play() },
-                    onOpenExternal = { currentLocal?.uri?.let(onOpenExternal) },
-                    overlayControls = {
-                        AnimatedVisibility(
-                            visible = overlayVisible || !videoShown || !status.showsPause(),
-                            enter = fadeIn(tween(160, easing = EaseOutExpo)),
-                            exit = fadeOut(tween(160)),
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            VideoOverlayControls(
-                                player = player,
-                                current = current,
-                                status = status,
-                                progress = progress,
-                                config = config,
-                                quality = quality,
-                                captionsAvailable = captions.tracks.isNotEmpty(),
-                                fullscreen = true,
-                                pipSupported = pipSupported,
-                                onRequestPip = onRequestPip,
-                                onToggleFullscreen = { playbackHost.setFullscreen(false) },
-                                onOpenSpeed = { showPlaybackDialog = true },
-                                onOpenEq = { showEqDialog = true },
-                                onOpenSleep = { showSleepDialog = true },
-                                onScrubState = { scrubbingVideo = it },
-                                onMenuOpenChanged = { open -> menusOpen += if (open) 1 else -1 },
-                                onOpenExternal = { currentLocal?.uri?.let(onOpenExternal) },
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                mediaStage {
+                    AnimatedVisibility(
+                        visible = overlayVisible || !videoShown || !status.showsPause(),
+                        enter = fadeIn(tween(160, easing = EaseOutExpo)),
+                        exit = fadeOut(tween(160)),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        VideoOverlayControls(
+                            player = player,
+                            current = current,
+                            status = status,
+                            progress = progress,
+                            config = config,
+                            quality = quality,
+                            captionsAvailable = captions.tracks.isNotEmpty(),
+                            fullscreen = true,
+                            rotationLocked = videoRotation != VrkaPlaybackHost.VideoRotation.Free,
+                            pipSupported = pipSupported,
+                            onRequestPip = onRequestPip,
+                            onRotateScreen = onRotateScreen,
+                            onToggleFullscreen = { playbackHost.setFullscreen(false) },
+                            onOpenSpeed = { showPlaybackDialog = true },
+                            onOpenEq = { showEqDialog = true },
+                            onOpenSleep = { showSleepDialog = true },
+                            onScrubState = { scrubbingVideo = it },
+                            onMenuOpenChanged = { open -> menusOpen += if (open) 1 else -1 },
+                            onOpenExternal = { currentLocal?.uri?.let(onOpenExternal) },
+                        )
+                    }
+                }
             }
         } else {
             BoxWithConstraints(
@@ -434,6 +456,7 @@ internal fun VrkaNowPlayingOverlay(
                     .navigationBarsPadding(),
             ) {
                 val isWide = maxWidth > maxHeight && maxWidth >= 600.dp
+                val compactHeight = maxHeight < 520.dp
                 if (isWide) {
                     Row(Modifier.fillMaxSize()) {
                         Column(
@@ -449,6 +472,8 @@ internal fun VrkaNowPlayingOverlay(
                                 hasVideoOptions = quality.options.size > 1,
                                 sleepArmed = sleepMs != null || sleepAfterCurrent,
                                 pipSupported = pipSupported && videoShown,
+                                videoRotation = videoRotation,
+                                onSelectRotation = playbackHost::setVideoRotation,
                                 onClose = { playbackHost.closeNowPlaying() },
                                 onRequestPip = onRequestPip,
                                 onOpenSleep = { showSleepDialog = true },
@@ -457,55 +482,52 @@ internal fun VrkaNowPlayingOverlay(
                                 onOpenExternal = { currentLocal?.uri?.let(onOpenExternal) },
                                 onMenuOpenChanged = { open -> menusOpen += if (open) 1 else -1 },
                             )
-                            MediaStageBox(
-                                playbackHost = playbackHost,
-                                player = player,
-                                current = current,
-                                videoShown = videoShown,
-                                captionLines = captionLines,
-                                status = status,
-                                onTapSurface = {
-                                    overlayVisible = !overlayVisible
-                                    overlayPokeGen++
-                                },
-                                onRetry = { player.play() },
-                                onOpenExternal = { currentLocal?.uri?.let(onOpenExternal) },
-                                overlayControls = if (videoShown) {
-                                    {
-                                        AnimatedVisibility(
-                                            visible = overlayVisible || !status.showsPause(),
-                                            enter = fadeIn(tween(160, easing = EaseOutExpo)),
-                                            exit = fadeOut(tween(160)),
-                                            modifier = Modifier.fillMaxSize(),
-                                        ) {
-                                            CompactVideoSurfaceControls(
-                                                player = player,
-                                                status = status,
-                                                config = config,
-                                                captionsAvailable = captions.tracks.isNotEmpty(),
-                                                fullscreen = false,
-                                                onToggleFullscreen = { playbackHost.setFullscreen(true) },
-                                            )
-                                        }
-                                    }
-                                } else null,
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f),
-                            )
-                            TrackMetaAndTransport(
-                                player = player,
-                                current = current,
-                                progress = progress,
-                                status = status,
-                                config = config,
-                                quality = quality,
-                                sleepMs = sleepMs,
-                                sleepAfterCurrent = sleepAfterCurrent,
-                                onOpenSpeed = { showPlaybackDialog = true },
-                                onOpenEq = { showEqDialog = true },
-                                onOpenSleep = { showSleepDialog = true },
-                            )
+                            ) {
+                                mediaStage(
+                                    if (videoShown) {
+                                        {
+                                            androidx.compose.animation.AnimatedVisibility(
+                                                visible = overlayVisible || !status.showsPause(),
+                                                enter = fadeIn(tween(160, easing = EaseOutExpo)),
+                                                exit = fadeOut(tween(160)),
+                                                modifier = Modifier.fillMaxSize(),
+                                            ) {
+                                                CompactVideoSurfaceControls(
+                                                    player = player,
+                                                    status = status,
+                                                    config = config,
+                                                    captionsAvailable = captions.tracks.isNotEmpty(),
+                                                    fullscreen = false,
+                                                    rotationLocked = videoRotation != VrkaPlaybackHost.VideoRotation.Free,
+                                                    onRotateScreen = onRotateScreen,
+                                                    onToggleFullscreen = { playbackHost.setFullscreen(true) },
+                                                )
+                                            }
+                                        }
+                                    } else null,
+                                )
+                            }
+                            if (!compactHeight) {
+                                TrackMetaAndTransport(
+                                    player = player,
+                                    current = current,
+                                    progress = progress,
+                                    status = status,
+                                    config = config,
+                                    quality = quality,
+                                    sleepMs = sleepMs,
+                                    sleepAfterCurrent = sleepAfterCurrent,
+                                    videoRotation = videoRotation,
+                                    onRotateScreen = onRotateScreen,
+                                    onOpenSpeed = { showPlaybackDialog = true },
+                                    onOpenEq = { showEqDialog = true },
+                                    onOpenSleep = { showSleepDialog = true },
+                                )
+                            }
                         }
                         Box(
                             Modifier
@@ -518,13 +540,35 @@ internal fun VrkaNowPlayingOverlay(
                                 .weight(0.85f)
                                 .fillMaxHeight(),
                         ) {
-                            QueueListColumn(
-                                player = player,
-                                queueItems = queue.items,
-                                currentIndex = queue.currentIndex,
-                                shuffle = queue.shuffle,
-                                loopMode = queue.loopMode,
-                            )
+                            if (compactHeight) {
+                                PortraitQueueWithHeader(
+                                    player = player,
+                                    current = current,
+                                    progress = progress,
+                                    status = status,
+                                    config = config,
+                                    quality = quality,
+                                    sleepMs = sleepMs,
+                                    sleepAfterCurrent = sleepAfterCurrent,
+                                    videoRotation = videoRotation,
+                                    queueItems = queue.items,
+                                    currentIndex = queue.currentIndex,
+                                    shuffle = queue.shuffle,
+                                    loopMode = queue.loopMode,
+                                    onRotateScreen = onRotateScreen,
+                                    onOpenSpeed = { showPlaybackDialog = true },
+                                    onOpenEq = { showEqDialog = true },
+                                    onOpenSleep = { showSleepDialog = true },
+                                )
+                            } else {
+                                QueueListColumn(
+                                    player = player,
+                                    queueItems = queue.items,
+                                    currentIndex = queue.currentIndex,
+                                    shuffle = queue.shuffle,
+                                    loopMode = queue.loopMode,
+                                )
+                            }
                         }
                     }
                 } else {
@@ -537,6 +581,8 @@ internal fun VrkaNowPlayingOverlay(
                             hasVideoOptions = quality.options.size > 1,
                             sleepArmed = sleepMs != null || sleepAfterCurrent,
                             pipSupported = pipSupported && videoShown,
+                            videoRotation = videoRotation,
+                            onSelectRotation = playbackHost::setVideoRotation,
                             onClose = { playbackHost.closeNowPlaying() },
                             onRequestPip = onRequestPip,
                             onOpenSleep = { showSleepDialog = true },
@@ -545,42 +591,35 @@ internal fun VrkaNowPlayingOverlay(
                             onOpenExternal = { currentLocal?.uri?.let(onOpenExternal) },
                             onMenuOpenChanged = { open -> menusOpen += if (open) 1 else -1 },
                         )
-                        MediaStageBox(
-                            playbackHost = playbackHost,
-                            player = player,
-                            current = current,
-                            videoShown = videoShown,
-                            captionLines = captionLines,
-                            status = status,
-                            onTapSurface = {
-                                overlayVisible = !overlayVisible
-                                overlayPokeGen++
-                            },
-                            onRetry = { player.play() },
-                            onOpenExternal = { currentLocal?.uri?.let(onOpenExternal) },
-                            overlayControls = if (videoShown) {
-                                {
-                                    AnimatedVisibility(
-                                        visible = overlayVisible || !status.showsPause(),
-                                        enter = fadeIn(tween(160, easing = EaseOutExpo)),
-                                        exit = fadeOut(tween(160)),
-                                        modifier = Modifier.fillMaxSize(),
-                                    ) {
-                                        CompactVideoSurfaceControls(
-                                            player = player,
-                                            status = status,
-                                            config = config,
-                                            captionsAvailable = captions.tracks.isNotEmpty(),
-                                            fullscreen = false,
-                                            onToggleFullscreen = { playbackHost.setFullscreen(true) },
-                                        )
-                                    }
-                                }
-                            } else null,
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(16f / 9f),
-                        )
+                        ) {
+                            mediaStage(
+                                if (videoShown) {
+                                    {
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = overlayVisible || !status.showsPause(),
+                                            enter = fadeIn(tween(160, easing = EaseOutExpo)),
+                                            exit = fadeOut(tween(160)),
+                                            modifier = Modifier.fillMaxSize(),
+                                        ) {
+                                            CompactVideoSurfaceControls(
+                                                player = player,
+                                                status = status,
+                                                config = config,
+                                                captionsAvailable = captions.tracks.isNotEmpty(),
+                                                fullscreen = false,
+                                                rotationLocked = videoRotation != VrkaPlaybackHost.VideoRotation.Free,
+                                                onRotateScreen = onRotateScreen,
+                                                onToggleFullscreen = { playbackHost.setFullscreen(true) },
+                                            )
+                                        }
+                                    }
+                                } else null,
+                            )
+                        }
                         Box(Modifier.weight(1f)) {
                             PortraitQueueWithHeader(
                                 player = player,
@@ -591,10 +630,12 @@ internal fun VrkaNowPlayingOverlay(
                                 quality = quality,
                                 sleepMs = sleepMs,
                                 sleepAfterCurrent = sleepAfterCurrent,
+                                videoRotation = videoRotation,
                                 queueItems = queue.items,
                                 currentIndex = queue.currentIndex,
                                 shuffle = queue.shuffle,
                                 loopMode = queue.loopMode,
+                                onRotateScreen = onRotateScreen,
                                 onOpenSpeed = { showPlaybackDialog = true },
                                 onOpenEq = { showEqDialog = true },
                                 onOpenSleep = { showSleepDialog = true },
@@ -604,16 +645,16 @@ internal fun VrkaNowPlayingOverlay(
                 }
             }
         }
-    }
-
-    if (showPlaybackDialog) {
-        PlaybackFxDialog(player = player, onDismiss = { showPlaybackDialog = false })
-    }
-    if (showEqDialog) {
-        EqualizerFxDialog(player = player, onDismiss = { showEqDialog = false })
-    }
-    if (showSleepDialog) {
-        SleepTimerDialog(player = player, onDismiss = { showSleepDialog = false })
+        }
+        if (showPlaybackDialog) {
+            PlaybackFxDialog(player = player, onDismiss = { showPlaybackDialog = false })
+        }
+        if (showEqDialog) {
+            EqualizerFxDialog(player = player, onDismiss = { showEqDialog = false })
+        }
+        if (showSleepDialog) {
+            SleepTimerDialog(player = player, onDismiss = { showSleepDialog = false })
+        }
     }
 }
 
@@ -634,13 +675,14 @@ private fun MediaStageBox(
     val frameHolder = remember { arrayOfNulls<FrameLayout>(1) }
     DisposableEffect(playbackHost) {
         onDispose {
-            playbackHost.attachVideoContainer(null)
+            frameHolder[0]?.let { playbackHost.detachVideoContainerIfMatches(it) }
         }
     }
 
     Box(
         modifier = modifier
             .background(Color.Black)
+            .clipToBounds()
             .pointerInput(Unit) {
                 detectTapGestures { onTapSurface() }
             },
@@ -663,7 +705,9 @@ private fun MediaStageBox(
                     playbackHost.attachVideoContainer(frame)
                 }
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds(),
         )
 
         if (!videoShown) {
@@ -738,6 +782,8 @@ private fun CompactVideoSurfaceControls(
     config: com.mvrk.vrka.player.PlaybackConfig,
     captionsAvailable: Boolean,
     fullscreen: Boolean,
+    rotationLocked: Boolean,
+    onRotateScreen: () -> Unit,
     onToggleFullscreen: () -> Unit,
 ) {
     Box(
@@ -795,6 +841,12 @@ private fun CompactVideoSurfaceControls(
                 onClick = { player.setScaleMode(nextScaleMode(config.scaleMode)) },
             )
             OverlaySmallIcon(
+                iconRes = R.drawable.ic_screen_rotation,
+                contentDescription = stringResource(R.string.cd_rotate_screen),
+                tint = if (rotationLocked) VrkaTokens.AccentLight else Color.White,
+                onClick = onRotateScreen,
+            )
+            OverlaySmallIcon(
                 iconRes = if (fullscreen) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen,
                 contentDescription = stringResource(
                     if (fullscreen) R.string.cd_exit_fullscreen else R.string.cd_fullscreen,
@@ -816,8 +868,10 @@ private fun VideoOverlayControls(
     quality: VideoQualityState,
     captionsAvailable: Boolean,
     fullscreen: Boolean,
+    rotationLocked: Boolean,
     pipSupported: Boolean,
     onRequestPip: () -> Unit,
+    onRotateScreen: () -> Unit,
     onToggleFullscreen: () -> Unit,
     onOpenSpeed: () -> Unit,
     onOpenEq: () -> Unit,
@@ -945,80 +999,96 @@ private fun VideoOverlayControls(
                     fontFamily = VrkaMonoFamily,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
-                    modifier = Modifier.weight(1f),
+                    softWrap = false,
+                    modifier = Modifier.padding(end = 6.dp),
                 )
 
-                if (quality.options.isNotEmpty()) {
-                    Box {
-                        val chipShape = RoundedCornerShape(6.dp)
-                        Surface(
-                            shape = chipShape,
-                            color = Color.Black.copy(alpha = 0.5f),
-                            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.45f)),
-                            modifier = Modifier
-                                .clip(chipShape)
-                                .vrkaClickable(shape = chipShape) {
-                                    qualityMenu = true
-                                    onMenuOpenChanged(true)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (quality.options.isNotEmpty()) {
+                        Box {
+                            val chipShape = RoundedCornerShape(6.dp)
+                            Surface(
+                                shape = chipShape,
+                                color = Color.Black.copy(alpha = 0.5f),
+                                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .clip(chipShape)
+                                    .vrkaClickable(shape = chipShape) {
+                                        qualityMenu = true
+                                        onMenuOpenChanged(true)
+                                    },
+                            ) {
+                                Text(
+                                    text = currentQualityLabel(quality),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                            QualityDropdown(
+                                expanded = qualityMenu,
+                                options = quality.options,
+                                selected = quality.preferredQuality,
+                                onSelect = {
+                                    player.selectVideoQuality(it)
+                                    qualityMenu = false
+                                    onMenuOpenChanged(false)
                                 },
-                        ) {
-                            Text(
-                                text = currentQualityLabel(quality),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                onDismiss = {
+                                    qualityMenu = false
+                                    onMenuOpenChanged(false)
+                                },
                             )
                         }
-                        QualityDropdown(
-                            expanded = qualityMenu,
-                            options = quality.options,
-                            selected = quality.preferredQuality,
-                            onSelect = {
-                                player.selectVideoQuality(it)
-                                qualityMenu = false
-                                onMenuOpenChanged(false)
-                            },
-                            onDismiss = {
-                                qualityMenu = false
-                                onMenuOpenChanged(false)
-                            },
+                        Spacer(Modifier.width(4.dp))
+                    }
+
+                    if (captionsAvailable) {
+                        OverlaySmallIcon(
+                            iconRes = R.drawable.ic_captions,
+                            contentDescription = stringResource(R.string.cd_captions),
+                            tint = if (config.captionVisible) VrkaTokens.AccentLight else Color.White,
+                            onClick = { player.setCaptionVisible(!config.captionVisible) },
                         )
                     }
-                    Spacer(Modifier.width(6.dp))
-                }
-
-                if (captionsAvailable) {
                     OverlaySmallIcon(
-                        iconRes = R.drawable.ic_captions,
-                        contentDescription = stringResource(R.string.cd_captions),
-                        tint = if (config.captionVisible) VrkaTokens.AccentLight else Color.White,
-                        onClick = { player.setCaptionVisible(!config.captionVisible) },
+                        iconRes = R.drawable.ic_aspect_ratio,
+                        contentDescription = stringResource(R.string.player_scale_mode),
+                        tint = Color.White,
+                        onClick = { player.setScaleMode(nextScaleMode(config.scaleMode)) },
+                    )
+                    OverlaySmallIcon(
+                        iconRes = R.drawable.ic_speed,
+                        contentDescription = stringResource(R.string.menu_speed_pitch),
+                        tint = Color.White,
+                        onClick = onOpenSpeed,
+                    )
+                    OverlaySmallIcon(
+                        iconRes = R.drawable.ic_equalizer,
+                        contentDescription = stringResource(R.string.sound_eq),
+                        tint = Color.White,
+                        onClick = onOpenEq,
+                    )
+                    OverlaySmallIcon(
+                        iconRes = R.drawable.ic_sleep_timer,
+                        contentDescription = stringResource(R.string.cd_sleep_timer),
+                        tint = Color.White,
+                        onClick = onOpenSleep,
                     )
                 }
+
                 OverlaySmallIcon(
-                    iconRes = R.drawable.ic_aspect_ratio,
-                    contentDescription = stringResource(R.string.player_scale_mode),
-                    tint = Color.White,
-                    onClick = { player.setScaleMode(nextScaleMode(config.scaleMode)) },
-                )
-                OverlaySmallIcon(
-                    iconRes = R.drawable.ic_speed,
-                    contentDescription = stringResource(R.string.menu_speed_pitch),
-                    tint = Color.White,
-                    onClick = onOpenSpeed,
-                )
-                OverlaySmallIcon(
-                    iconRes = R.drawable.ic_equalizer,
-                    contentDescription = stringResource(R.string.sound_eq),
-                    tint = Color.White,
-                    onClick = onOpenEq,
-                )
-                OverlaySmallIcon(
-                    iconRes = R.drawable.ic_sleep_timer,
-                    contentDescription = stringResource(R.string.cd_sleep_timer),
-                    tint = Color.White,
-                    onClick = onOpenSleep,
+                    iconRes = R.drawable.ic_screen_rotation,
+                    contentDescription = stringResource(R.string.cd_rotate_screen),
+                    tint = if (rotationLocked) VrkaTokens.AccentLight else Color.White,
+                    onClick = onRotateScreen,
                 )
                 OverlaySmallIcon(
                     iconRes = R.drawable.ic_fullscreen_exit,
@@ -1096,6 +1166,8 @@ private fun PlayerTopBar(
     hasVideoOptions: Boolean,
     sleepArmed: Boolean,
     pipSupported: Boolean,
+    videoRotation: VrkaPlaybackHost.VideoRotation,
+    onSelectRotation: (VrkaPlaybackHost.VideoRotation) -> Unit,
     onClose: () -> Unit,
     onRequestPip: () -> Unit,
     onOpenSleep: () -> Unit,
@@ -1113,6 +1185,7 @@ private fun PlayerTopBar(
     var moreMenu by remember { mutableStateOf(false) }
     var audioTrackMenu by remember { mutableStateOf(false) }
     var captionMenu by remember { mutableStateOf(false) }
+    var rotationMenu by remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
@@ -1322,6 +1395,23 @@ private fun PlayerTopBar(
                             onMenuOpenChanged(false)
                         },
                     )
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(painterResource(R.drawable.ic_screen_rotation), null, Modifier.size(18.dp), tint = VrkaTokens.TextSecondary)
+                        },
+                        text = {
+                            val rotLabel = when (videoRotation) {
+                                VrkaPlaybackHost.VideoRotation.Free -> stringResource(R.string.player_rotation_auto)
+                                VrkaPlaybackHost.VideoRotation.Landscape -> stringResource(R.string.player_rotation_landscape)
+                                VrkaPlaybackHost.VideoRotation.Portrait -> stringResource(R.string.player_rotation_portrait)
+                            }
+                            Text("${stringResource(R.string.player_rotation_menu)}: $rotLabel")
+                        },
+                        onClick = {
+                            moreMenu = false
+                            rotationMenu = true
+                        },
+                    )
                 }
                 HorizontalDivider(color = VrkaTokens.BorderSubtle)
                 DropdownMenuItem(
@@ -1427,6 +1517,41 @@ private fun PlayerTopBar(
                     )
                 }
             }
+
+            DropdownMenu(
+                expanded = rotationMenu,
+                onDismissRequest = {
+                    rotationMenu = false
+                    onMenuOpenChanged(false)
+                },
+                containerColor = VrkaTokens.SurfaceElevated,
+            ) {
+                val options = listOf(
+                    VrkaPlaybackHost.VideoRotation.Free to R.string.player_rotation_auto,
+                    VrkaPlaybackHost.VideoRotation.Landscape to R.string.player_rotation_landscape,
+                    VrkaPlaybackHost.VideoRotation.Portrait to R.string.player_rotation_portrait,
+                )
+                options.forEach { (rot, labelRes) ->
+                    val selected = videoRotation == rot
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = stringResource(labelRes),
+                                color = if (selected) VrkaTokens.AccentLight else VrkaTokens.TextPrimary,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            )
+                        },
+                        trailingIcon = if (selected) {
+                            { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp), tint = VrkaTokens.AccentLight) }
+                        } else null,
+                        onClick = {
+                            onSelectRotation(rot)
+                            rotationMenu = false
+                            onMenuOpenChanged(false)
+                        },
+                    )
+                }
+            }
         }
     }
 }
@@ -1502,10 +1627,12 @@ private fun PortraitQueueWithHeader(
     quality: VideoQualityState,
     sleepMs: Long?,
     sleepAfterCurrent: Boolean,
+    videoRotation: VrkaPlaybackHost.VideoRotation,
     queueItems: List<PlayableItem>,
     currentIndex: Int,
     shuffle: Boolean,
     loopMode: LoopMode,
+    onRotateScreen: () -> Unit,
     onOpenSpeed: () -> Unit,
     onOpenEq: () -> Unit,
     onOpenSleep: () -> Unit,
@@ -1526,6 +1653,8 @@ private fun PortraitQueueWithHeader(
                 quality = quality,
                 sleepMs = sleepMs,
                 sleepAfterCurrent = sleepAfterCurrent,
+                videoRotation = videoRotation,
+                onRotateScreen = onRotateScreen,
                 onOpenSpeed = onOpenSpeed,
                 onOpenEq = onOpenEq,
                 onOpenSleep = onOpenSleep,
@@ -1565,6 +1694,8 @@ private fun TrackMetaAndTransport(
     quality: VideoQualityState,
     sleepMs: Long?,
     sleepAfterCurrent: Boolean,
+    videoRotation: VrkaPlaybackHost.VideoRotation,
+    onRotateScreen: () -> Unit,
     onOpenSpeed: () -> Unit,
     onOpenEq: () -> Unit,
     onOpenSleep: () -> Unit,
@@ -1716,6 +1847,18 @@ private fun TrackMetaAndTransport(
                         }
                     },
                 )
+                if (videoOn) {
+                    QuickOptionPill(
+                        iconRes = R.drawable.ic_screen_rotation,
+                        label = when (videoRotation) {
+                            VrkaPlaybackHost.VideoRotation.Landscape -> stringResource(R.string.player_rotation_landscape)
+                            VrkaPlaybackHost.VideoRotation.Portrait -> stringResource(R.string.player_rotation_portrait)
+                            VrkaPlaybackHost.VideoRotation.Free -> stringResource(R.string.player_rotation_short)
+                        },
+                        active = videoRotation != VrkaPlaybackHost.VideoRotation.Free,
+                        onClick = onRotateScreen,
+                    )
+                }
             }
         }
     }
@@ -2029,6 +2172,31 @@ private fun nextScaleMode(mode: ScaleMode): ScaleMode = when (mode) {
     ScaleMode.CONTAIN -> ScaleMode.COVER
     ScaleMode.COVER -> ScaleMode.FILL
     ScaleMode.FILL -> ScaleMode.CONTAIN
+}
+
+@Composable
+private fun SyncScreenOrientation(
+    videoRotation: VrkaPlaybackHost.VideoRotation,
+    fullscreen: Boolean,
+    enabled: Boolean,
+) {
+    val context = LocalContext.current
+    val desired = when {
+        !enabled -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        videoRotation == VrkaPlaybackHost.VideoRotation.Landscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        videoRotation == VrkaPlaybackHost.VideoRotation.Portrait -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        fullscreen -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+    DisposableEffect(context, desired) {
+        context.findActivity()?.requestedOrientation = desired
+        onDispose { }
+    }
+    DisposableEffect(context) {
+        onDispose {
+            context.findActivity()?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

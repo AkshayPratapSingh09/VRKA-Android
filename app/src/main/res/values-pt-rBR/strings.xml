@@ -674,4 +674,10 @@ Tem certeza de que deseja ativar downloads simultâneos?</string>
     <string name="player_scale_crop">Crop</string>
     <string name="player_scale_fill">Fill</string>
     <string name="snackbar_player_file_unavailable">Media file is no longer available on device</string>
+    <string name="cd_rotate_screen">Rotate screen</string>
+    <string name="player_rotation_menu">Screen orientation</string>
+    <string name="player_rotation_auto">Auto-rotate</string>
+    <string name="player_rotation_landscape">Landscape</string>
+    <string name="player_rotation_portrait">Portrait</string>
+    <string name="player_rotation_short">Rotate</string>
 </resources>

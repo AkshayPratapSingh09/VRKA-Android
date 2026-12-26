@@ -3,11 +3,12 @@
 package com.mvrk.vrka.player
 
 import android.content.Context
+import android.graphics.Matrix
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
-import android.view.SurfaceView
+import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -47,7 +48,6 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import androidx.media3.common.Player as Media3Player
 import androidx.media3.common.VideoSize as Media3VideoSize
 
@@ -66,9 +66,10 @@ internal class AndroidLocalPlayer(
     private val fxChain = VrkaAudioProcessorChain(fxProcessor)
     private var timingSink: AudioFxTimingSink? = null
     private var exo: ExoPlayer? = null
-    private var surfaceView: SurfaceView? = null
+    private var textureView: TextureView? = null
     private var videoContainer: ViewGroup? = null
     private var containerLayoutListener: View.OnLayoutChangeListener? = null
+    private var textureLayoutListener: View.OnLayoutChangeListener? = null
 
     private var appliedConfig = PlaybackConfig()
     private var targetVideoHeightPx: Int? = null
@@ -124,6 +125,12 @@ internal class AndroidLocalPlayer(
         videoContainer = container
         if (container != null) {
             attachSurfaceToContainer(container)
+        }
+    }
+
+    fun detachVideoContainerIfMatches(container: ViewGroup) {
+        if (videoContainer === container) {
+            attachVideoContainer(null)
         }
     }
 
@@ -277,7 +284,6 @@ internal class AndroidLocalPlayer(
         tickerJob?.cancel()
         tickerJob = null
         detachSurfaceFromContainer()
-        surfaceView = null
         exo?.release()
         exo = null
         timingSink = null
@@ -378,7 +384,11 @@ internal class AndroidLocalPlayer(
 
             override fun onVideoSizeChanged(videoSize: Media3VideoSize) {
                 val mapped = if (videoSize.width > 0 && videoSize.height > 0) {
-                    VideoSize(videoSize.width, videoSize.height)
+                    VideoSize(
+                        width = videoSize.width,
+                        height = videoSize.height,
+                        pixelWidthHeightRatio = videoSize.pixelWidthHeightRatio,
+                    )
                 } else {
                     null
                 }
@@ -421,77 +431,84 @@ internal class AndroidLocalPlayer(
 
     private fun attachSurfaceToContainer(container: ViewGroup) {
         val player = exo ?: return
-        val sv = surfaceView ?: SurfaceView(container.context).also { created ->
-            created.keepScreenOn = true
-            surfaceView = created
+        val tv = TextureView(container.context).apply {
+            keepScreenOn = true
         }
-        (sv.parent as? ViewGroup)?.removeView(sv)
+        textureView = tv
         val lp = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
             Gravity.CENTER,
         )
-        container.addView(sv, 0, lp)
-        val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        container.addView(tv, 0, lp)
+        val cListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             mainHandler.post { updateSurfaceLayout() }
         }
-        container.addOnLayoutChangeListener(listener)
-        containerLayoutListener = listener
-        player.setVideoSurfaceView(sv)
+        val tListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            mainHandler.post { updateSurfaceLayout() }
+        }
+        container.addOnLayoutChangeListener(cListener)
+        tv.addOnLayoutChangeListener(tListener)
+        containerLayoutListener = cListener
+        textureLayoutListener = tListener
+        player.setVideoTextureView(tv)
         updateSurfaceLayout()
     }
 
     private fun detachSurfaceFromContainer() {
         val container = videoContainer
-        val sv = surfaceView
+        val tv = textureView
         containerLayoutListener?.let { listener ->
             container?.removeOnLayoutChangeListener(listener)
         }
         containerLayoutListener = null
-        if (sv != null) {
-            exo?.clearVideoSurfaceView(sv)
-            (sv.parent as? ViewGroup)?.removeView(sv)
+        textureLayoutListener?.let { listener ->
+            tv?.removeOnLayoutChangeListener(listener)
         }
+        textureLayoutListener = null
+        if (tv != null) {
+            exo?.clearVideoTextureView(tv)
+            (tv.parent as? ViewGroup)?.removeView(tv)
+        }
+        textureView = null
+        videoContainer = null
     }
 
     private fun updateSurfaceLayout() {
         val container = videoContainer ?: return
-        val sv = surfaceView ?: return
-        val cw = container.width
-        val ch = container.height
-        if (cw <= 0 || ch <= 0) return
+        val tv = textureView ?: return
+        val vw = tv.width.takeIf { it > 0 } ?: container.width
+        val vh = tv.height.takeIf { it > 0 } ?: container.height
+        if (vw <= 0 || vh <= 0) return
 
         val showVideo = showsVideo(appliedConfig, _videoQuality.value) && !appliedConfig.videoHidden
-        sv.visibility = if (showVideo) View.VISIBLE else View.INVISIBLE
-
-        val lp = (sv.layoutParams as? FrameLayout.LayoutParams) ?: FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            Gravity.CENTER,
-        )
+        tv.visibility = if (showVideo) View.VISIBLE else View.INVISIBLE
 
         val videoSize = _status.value.videoSize
-        if (appliedConfig.scaleMode == ScaleMode.FILL || videoSize == null || videoSize.aspectRatio <= 0f) {
-            lp.width = cw
-            lp.height = ch
-        } else {
+        var sx = 1f
+        var sy = 1f
+        if (appliedConfig.scaleMode != ScaleMode.FILL && videoSize != null && videoSize.aspectRatio > 0f) {
             val vAspect = videoSize.aspectRatio
-            val cAspect = cw.toFloat() / ch.toFloat()
-            val matchWidth = when (appliedConfig.scaleMode) {
-                ScaleMode.CONTAIN -> cAspect < vAspect
-                ScaleMode.COVER -> cAspect > vAspect
-                ScaleMode.FILL -> true
-            }
-            if (matchWidth) {
-                lp.width = cw
-                lp.height = (cw / vAspect).roundToInt().coerceAtLeast(1)
-            } else {
-                lp.width = (ch * vAspect).roundToInt().coerceAtLeast(1)
-                lp.height = ch
+            val cAspect = vw.toFloat() / vh.toFloat()
+            when (appliedConfig.scaleMode) {
+                ScaleMode.CONTAIN -> if (cAspect > vAspect) {
+                    sx = vAspect / cAspect
+                } else {
+                    sy = cAspect / vAspect
+                }
+                ScaleMode.COVER -> if (cAspect > vAspect) {
+                    sy = cAspect / vAspect
+                } else {
+                    sx = vAspect / cAspect
+                }
+                ScaleMode.FILL -> Unit
             }
         }
-        lp.gravity = Gravity.CENTER
-        sv.layoutParams = lp
+        val matrix = Matrix().apply {
+            setScale(sx, sy, vw / 2f, vh / 2f)
+        }
+        tv.setTransform(matrix)
+        tv.invalidate()
     }
 
     private fun applyConfigInternal(player: ExoPlayer, next: PlaybackConfig, force: Boolean) {
@@ -582,11 +599,7 @@ internal class AndroidLocalPlayer(
         }
 
         if (force || prev.scaleMode != next.scaleMode || hideVideo != prevHideVideo) {
-            player.videoScalingMode = if (next.scaleMode == ScaleMode.COVER) {
-                C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
-            } else {
-                C.VIDEO_SCALING_MODE_SCALE_TO_FIT
-            }
+            player.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
             updateSurfaceLayout()
         }
 

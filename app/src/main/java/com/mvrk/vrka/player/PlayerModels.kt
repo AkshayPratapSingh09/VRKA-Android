@@ -155,8 +155,13 @@ data class PlayerError(
     }
 }
 
-data class VideoSize(val width: Int, val height: Int) {
-    val aspectRatio: Float get() = if (height > 0) width.toFloat() / height else 0f
+data class VideoSize(
+    val width: Int,
+    val height: Int,
+    val pixelWidthHeightRatio: Float = 1f,
+) {
+    val aspectRatio: Float
+        get() = if (height > 0) (width * pixelWidthHeightRatio) / height else 0f
 }
 
 data class Progress(

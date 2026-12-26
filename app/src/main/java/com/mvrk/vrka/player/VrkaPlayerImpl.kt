@@ -158,6 +158,13 @@ internal class VrkaPlayerImpl(
         localEngine?.attachVideoContainer(container)
     }
 
+    override fun detachVideoContainerIfMatches(container: ViewGroup) {
+        if (attachedVideoContainer === container) {
+            attachedVideoContainer = null
+        }
+        localEngine?.detachVideoContainerIfMatches(container)
+    }
+
     override fun setQueue(
         items: List<PlayableItem>,
         playIndex: Int,

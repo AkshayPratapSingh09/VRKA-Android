@@ -96,6 +96,7 @@ interface Player :
     fun setSleepAfterCurrent(enabled: Boolean)
 
     fun attachVideoContainer(container: ViewGroup?)
+    fun detachVideoContainerIfMatches(container: ViewGroup)
 
     fun pcmLevels(out: FloatArray): Int
     fun pcmWave(out: FloatArray): Int
