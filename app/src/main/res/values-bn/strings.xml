@@ -602,4 +602,14 @@
     <string name="snackbar_cleared_deleted_none">মুছে ফেলা মিডিয়ার কোনো রেকর্ড নেই</string>
     <string name="snackbar_cleared_deleted_single">ইতিহাস থেকে ১টি মুছে ফেলা রেকর্ড সাফ করা হয়েছে</string>
     <string name="snackbar_cleared_deleted_plural">ইতিহাস থেকে %1$dটি মুছে ফেলা রেকর্ড সাফ করা হয়েছে</string>
+    <string name="playback_notification_channel">মিডিয়া প্লেব্যাক</string>
+    <string name="notification_play">চালান</string>
+    <string name="notification_pause">বিরতি</string>
+    <string name="notification_next">পরবর্তী</string>
+    <string name="notification_previous">পূর্ববর্তী</string>
+    <string name="notification_close">বন্ধ করুন</string>
+    <string name="player_shuffle">শাফল</string>
+    <string name="player_repeat_off">পুনরাবৃত্তি বন্ধ</string>
+    <string name="player_repeat_all">সব পুনরাবৃত্তি</string>
+    <string name="player_repeat_one">একটি পুনরাবৃত্তি</string>
 </resources>

@@ -603,4 +603,14 @@ Tem a certeza de que pretende ativar transferências simultâneas?</string>
     <string name="snackbar_cleared_deleted_none">Sem registos de multimédia removidos para limpar</string>
     <string name="snackbar_cleared_deleted_single">1 registo de multimédia eliminado removido do histórico</string>
     <string name="snackbar_cleared_deleted_plural">%1$d registos de multimédia eliminados removidos do histórico</string>
+    <string name="playback_notification_channel">Reprodução de multimédia</string>
+    <string name="notification_play">Reproduzir</string>
+    <string name="notification_pause">Pausar</string>
+    <string name="notification_next">Seguinte</string>
+    <string name="notification_previous">Anterior</string>
+    <string name="notification_close">Fechar</string>
+    <string name="player_shuffle">Aleatório</string>
+    <string name="player_repeat_off">Repetição desativada</string>
+    <string name="player_repeat_all">Repetir tudo</string>
+    <string name="player_repeat_one">Repetir uma</string>
 </resources>

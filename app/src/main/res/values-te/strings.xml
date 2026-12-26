@@ -602,4 +602,14 @@
     <string name="snackbar_cleared_deleted_none">తుడిచివేయడానికి తొలగించిన మీడియా రికార్డులు లేవు</string>
     <string name="snackbar_cleared_deleted_single">చరిత్ర నుండి 1 తొలగించిన మీడియా రికార్డ్ తీసివేయబడింది</string>
     <string name="snackbar_cleared_deleted_plural">చరిత్ర నుండి %1$d తొలగించిన మీడియా రికార్డులు తీసివేయబడ్డాయి</string>
+    <string name="playback_notification_channel">మీడియా ప్లేబ్యాక్</string>
+    <string name="notification_play">ప్లే చేయి</string>
+    <string name="notification_pause">పాజ్ చేయి</string>
+    <string name="notification_next">తరువాత</string>
+    <string name="notification_previous">మునుపటి</string>
+    <string name="notification_close">మూసివేయి</string>
+    <string name="player_shuffle">షఫుల్</string>
+    <string name="player_repeat_off">పునరావృతం ఆఫ్</string>
+    <string name="player_repeat_all">అన్నీ పునరావృతం చేయి</string>
+    <string name="player_repeat_one">ఒకటి పునరావృతం చేయి</string>
 </resources>

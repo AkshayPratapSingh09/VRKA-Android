@@ -602,4 +602,14 @@
     <string name="snackbar_cleared_deleted_none">நீக்கப்பட்ட ஊடகப் பதிவுகள் எதுவும் இல்லை</string>
     <string name="snackbar_cleared_deleted_single">வரலாற்றிலிருந்து 1 நீக்கப்பட்ட ஊடகப் பதிவு அழிக்கப்பட்டது</string>
     <string name="snackbar_cleared_deleted_plural">வரலாற்றிலிருந்து %1$d நீக்கப்பட்ட ஊடகப் பதிவுகள் அழிக்கப்பட்டன</string>
+    <string name="playback_notification_channel">ஊடக இயக்ககம்</string>
+    <string name="notification_play">இயக்கு</string>
+    <string name="notification_pause">இடைநிறுத்து</string>
+    <string name="notification_next">அடுத்து</string>
+    <string name="notification_previous">முந்தைய</string>
+    <string name="notification_close">மூடு</string>
+    <string name="player_shuffle">கலைத்து இயக்கு</string>
+    <string name="player_repeat_off">மீள இயக்கம் முடக்கம்</string>
+    <string name="player_repeat_all">அனைத்தையும் மீள இயக்கு</string>
+    <string name="player_repeat_one">ஒன்றை மீள இயக்கு</string>
 </resources>

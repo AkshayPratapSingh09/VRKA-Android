@@ -603,4 +603,14 @@
     <string name="snackbar_cleared_deleted_none">No hay registros de medios eliminados</string>
     <string name="snackbar_cleared_deleted_single">Se eliminó 1 registro faltante del historial</string>
     <string name="snackbar_cleared_deleted_plural">Se eliminaron %1$d registros faltantes del historial</string>
+    <string name="playback_notification_channel">Reproducción multimedia</string>
+    <string name="notification_play">Reproducir</string>
+    <string name="notification_pause">Pausar</string>
+    <string name="notification_next">Siguiente</string>
+    <string name="notification_previous">Anterior</string>
+    <string name="notification_close">Cerrar</string>
+    <string name="player_shuffle">Aleatorio</string>
+    <string name="player_repeat_off">Repetir desactivado</string>
+    <string name="player_repeat_all">Repetir todo</string>
+    <string name="player_repeat_one">Repetir una</string>
 </resources>

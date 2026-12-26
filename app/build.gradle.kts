@@ -296,6 +296,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:$media3Version")
     implementation("androidx.media3:media3-exoplayer-dash:$media3Version")
     implementation("androidx.media3:media3-datasource:$media3Version")
+    implementation("androidx.media3:media3-session:$media3Version")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
 
     androidTestImplementation("androidx.test.ext:junit:1.3.0")

@@ -606,4 +606,14 @@
     <string name="snackbar_cleared_deleted_none">لا توجد سجلات لوسائط محذوفة</string>
     <string name="snackbar_cleared_deleted_single">تمت إزالة سجل وسائط محذوف واحد من السجل</string>
     <string name="snackbar_cleared_deleted_plural">تمت إزالة %1$d من سجلات الوسائط المحذوفة من السجل</string>
+    <string name="playback_notification_channel">تشغيل الوسائط</string>
+    <string name="notification_play">تشغيل</string>
+    <string name="notification_pause">إيقاف مؤقت</string>
+    <string name="notification_next">التالي</string>
+    <string name="notification_previous">السابق</string>
+    <string name="notification_close">إغلاق</string>
+    <string name="player_shuffle">تشغيل عشوائي</string>
+    <string name="player_repeat_off">إيقاف التكرار</string>
+    <string name="player_repeat_all">تكرار الكل</string>
+    <string name="player_repeat_one">تكرار مقطع واحد</string>
 </resources>

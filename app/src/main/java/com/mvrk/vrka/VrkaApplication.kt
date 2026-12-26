@@ -35,6 +35,10 @@ class VrkaApplication : Application() {
             customDiagnosticStore = diagnosticStore,
         )
     }
+
+    internal val playbackHost: com.mvrk.vrka.player.VrkaPlaybackHost by lazy {
+        com.mvrk.vrka.player.VrkaPlaybackHost(this, applicationScope)
+    }
 }
 
 val Context.vrkaApplication: VrkaApplication

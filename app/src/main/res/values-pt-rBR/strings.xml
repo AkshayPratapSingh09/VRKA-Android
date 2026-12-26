@@ -603,4 +603,14 @@ Tem certeza de que deseja ativar downloads simultâneos?</string>
     <string name="snackbar_cleared_deleted_none">Nenhum registro de mídia removida para limpar</string>
     <string name="snackbar_cleared_deleted_single">1 registro de mídia excluída removido do histórico</string>
     <string name="snackbar_cleared_deleted_plural">%1$d registros de mídia excluída removidos do histórico</string>
+    <string name="playback_notification_channel">Reprodução de mídia</string>
+    <string name="notification_play">Reproduzir</string>
+    <string name="notification_pause">Pausar</string>
+    <string name="notification_next">Próxima</string>
+    <string name="notification_previous">Anterior</string>
+    <string name="notification_close">Fechar</string>
+    <string name="player_shuffle">Aleatório</string>
+    <string name="player_repeat_off">Repetição desativada</string>
+    <string name="player_repeat_all">Repetir tudo</string>
+    <string name="player_repeat_one">Repetir uma</string>
 </resources>

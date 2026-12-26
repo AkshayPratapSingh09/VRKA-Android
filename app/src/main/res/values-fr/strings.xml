@@ -603,4 +603,14 @@ Voulez-vous vraiment activer les téléchargements simultanés ?</string>
     <string name="snackbar_cleared_deleted_none">Aucune entrée média manquante à effacer</string>
     <string name="snackbar_cleared_deleted_single">1 entrée média supprimée retirée de l’historique</string>
     <string name="snackbar_cleared_deleted_plural">%1$d entrées média supprimées retirées de l’historique</string>
+    <string name="playback_notification_channel">Lecture multimédia</string>
+    <string name="notification_play">Lire</string>
+    <string name="notification_pause">Pause</string>
+    <string name="notification_next">Suivant</string>
+    <string name="notification_previous">Précédent</string>
+    <string name="notification_close">Fermer</string>
+    <string name="player_shuffle">Aléatoire</string>
+    <string name="player_repeat_off">Répétition désactivée</string>
+    <string name="player_repeat_all">Tout répéter</string>
+    <string name="player_repeat_one">Répéter un titre</string>
 </resources>

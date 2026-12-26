@@ -601,4 +601,14 @@
     <string name="snackbar_cleared_deleted_none">没有可清理的已删除媒体记录</string>
     <string name="snackbar_cleared_deleted_single">已从历史记录中清除 1 条已删除媒体记录</string>
     <string name="snackbar_cleared_deleted_plural">已从历史记录中清除 %1$d 条已删除媒体记录</string>
+    <string name="playback_notification_channel">媒体播放</string>
+    <string name="notification_play">播放</string>
+    <string name="notification_pause">暂停</string>
+    <string name="notification_next">下一首</string>
+    <string name="notification_previous">上一首</string>
+    <string name="notification_close">关闭</string>
+    <string name="player_shuffle">随机播放</string>
+    <string name="player_repeat_off">关闭循环</string>
+    <string name="player_repeat_all">列表循环</string>
+    <string name="player_repeat_one">单曲循环</string>
 </resources>

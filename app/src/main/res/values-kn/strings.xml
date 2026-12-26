@@ -602,4 +602,14 @@
     <string name="snackbar_cleared_deleted_none">ತೆರವುಗೊಳಿಸಲು ಅಳಿಸಲಾದ ಮಾಧ್ಯಮ ದಾಖಲೆಗಳಿಲ್ಲ</string>
     <string name="snackbar_cleared_deleted_single">ಇತಿಹಾಸದಿಂದ 1 ಅಳಿಸಲಾದ ಮಾಧ್ಯಮ ದಾಖಲೆಯನ್ನು ತೆರವುಗೊಳಿಸಲಾಗಿದೆ</string>
     <string name="snackbar_cleared_deleted_plural">ಇತಿಹಾಸದಿಂದ %1$d ಅಳಿಸಲಾದ ಮಾಧ್ಯಮ ದಾಖಲೆಗಳನ್ನು ತೆರವುಗೊಳಿಸಲಾಗಿದೆ</string>
+    <string name="playback_notification_channel">ಮಾಧ್ಯಮ ಪ್ಲೇಬ್ಯಾಕ್</string>
+    <string name="notification_play">ಪ್ಲೇ ಮಾಡಿ</string>
+    <string name="notification_pause">ವಿರಾಮ</string>
+    <string name="notification_next">ಮುಂದೆ</string>
+    <string name="notification_previous">ಹಿಂದೆ</string>
+    <string name="notification_close">ಮುಚ್ಚಿರಿ</string>
+    <string name="player_shuffle">ಷಫಲ್</string>
+    <string name="player_repeat_off">ಪುನರಾವರ್ತನೆ ಆಫ್</string>
+    <string name="player_repeat_all">ಎಲ್ಲಾ ಪುನರಾವರ್ತಿಸಿ</string>
+    <string name="player_repeat_one">ಒಂದು ಪುನರಾವರ್ತಿಸಿ</string>
 </resources>

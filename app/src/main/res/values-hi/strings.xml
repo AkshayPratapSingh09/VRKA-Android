@@ -602,4 +602,14 @@
     <string name="snackbar_cleared_deleted_none">साफ़ करने के लिए कोई हटाई गई मीडिया प्रविष्टि नहीं है</string>
     <string name="snackbar_cleared_deleted_single">इतिहास से 1 हटाई गई मीडिया प्रविष्टि साफ़ की गई</string>
     <string name="snackbar_cleared_deleted_plural">इतिहास से %1$d हटाई गई मीडिया प्रविष्टियाँ साफ़ की गईं</string>
+    <string name="playback_notification_channel">मीडिया प्लेबैक</string>
+    <string name="notification_play">चलाएँ</string>
+    <string name="notification_pause">रोकें</string>
+    <string name="notification_next">अगला</string>
+    <string name="notification_previous">पिछला</string>
+    <string name="notification_close">बंद करें</string>
+    <string name="player_shuffle">शफ़ल</string>
+    <string name="player_repeat_off">दोहराव बंद</string>
+    <string name="player_repeat_all">सभी दोहराएँ</string>
+    <string name="player_repeat_one">एक दोहराएँ</string>
 </resources>

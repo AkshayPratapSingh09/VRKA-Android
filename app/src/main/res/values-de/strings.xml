@@ -602,4 +602,14 @@ Möchten Sie parallele Downloads wirklich aktivieren?</string>
     <string name="snackbar_cleared_deleted_none">Keine fehlenden Medieneinträge zum Bereinigen</string>
     <string name="snackbar_cleared_deleted_single">1 gelöschter Medieneintrag aus dem Verlauf entfernt</string>
     <string name="snackbar_cleared_deleted_plural">%1$d gelöschte Medieneinträge aus dem Verlauf entfernt</string>
+    <string name="playback_notification_channel">Medienwiedergabe</string>
+    <string name="notification_play">Wiedergabe</string>
+    <string name="notification_pause">Pause</string>
+    <string name="notification_next">Weiter</string>
+    <string name="notification_previous">Zurück</string>
+    <string name="notification_close">Schließen</string>
+    <string name="player_shuffle">Zufallswiedergabe</string>
+    <string name="player_repeat_off">Wiederholung aus</string>
+    <string name="player_repeat_all">Alle wiederholen</string>
+    <string name="player_repeat_one">Titel wiederholen</string>
 </resources>
