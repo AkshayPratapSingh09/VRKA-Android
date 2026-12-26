@@ -1,5 +1,6 @@
 package com.mvrk.vrka.player
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -7,6 +8,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.net.Uri
@@ -255,7 +257,7 @@ class PlaybackService : MediaSessionService() {
         }
         val notification = buildNotification()
         if (foreground) {
-            runCatching { NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification) }
+            notifySafely(notification)
             notificationPostedAt = SystemClock.uptimeMillis()
         } else {
             foreground = promote(notification)
@@ -284,9 +286,18 @@ class PlaybackService : MediaSessionService() {
                 throw e
             }
             foregroundRefused = true
-            runCatching { NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification) }
+            notifySafely(notification)
             false
         }
+    }
+
+    private fun notifySafely(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
     }
 
     private fun stopForegroundSafely() {

@@ -1,10 +1,17 @@
 package com.mvrk.vrka
 
+import android.app.PictureInPictureParams
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.Lifecycle
+import com.mvrk.vrka.player.PlaybackService
 import kotlinx.coroutines.flow.MutableStateFlow
 
 data class SharePickerRequest(
@@ -67,12 +74,68 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         handleIntent(intent)
         enableEdgeToEdge()
+        val pipSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
         setContent {
             VrkaRoot(
                 manager = vrkaApplication.downloads,
                 openQueueRequests = openQueueRequests,
                 sharedUrl = sharedUrls,
                 sharePickerRequest = sharePickerRequests,
+                pipSupported = pipSupported,
+                onRequestPip = { tryEnterPipMode() },
+            )
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        vrkaApplication.playbackHost.onEnterForeground()
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations && !isInPictureInPictureMode) {
+            vrkaApplication.playbackHost.onLeaveToBackground()
+        }
+        super.onStop()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (vrkaApplication.playbackHost.autoEnterPipEligible()) {
+            tryEnterPipMode()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        val host = vrkaApplication.playbackHost
+        if (isInPictureInPictureMode) {
+            host.onPipStarted()
+        } else {
+            host.onPipStopped(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        }
+    }
+
+    private fun tryEnterPipMode() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        val vs = vrkaApplication.playbackHost.player.status.value.videoSize
+        val aspect = if (vs != null && vs.width > 0 && vs.height > 0) {
+            val ratio = vs.width.toFloat() / vs.height.toFloat()
+            val clamped = ratio.coerceIn(0.45f, 2.3f)
+            Rational((clamped * 1000).toInt(), 1000)
+        } else {
+            Rational(16, 9)
+        }
+        runCatching {
+            enterPictureInPictureMode(
+                PictureInPictureParams.Builder()
+                    .setAspectRatio(aspect)
+                    .build(),
             )
         }
     }
@@ -84,6 +147,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        if (intent?.action == PlaybackService.ACTION_OPEN_PLAYER ||
+            intent?.getBooleanExtra(PlaybackService.EXTRA_OPEN_PLAYER, false) == true
+        ) {
+            vrkaApplication.playbackHost.openNowPlaying()
+            intent.removeExtra(PlaybackService.EXTRA_OPEN_PLAYER)
+            if (intent.action == PlaybackService.ACTION_OPEN_PLAYER) {
+                intent.action = null
+            }
+        }
         val downloads = vrkaApplication.downloads
         val decision = MainActivityIntentPolicy.evaluate(
             intent = intent,

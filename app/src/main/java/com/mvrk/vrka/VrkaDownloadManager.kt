@@ -1941,6 +1941,10 @@ class VrkaDownloadManager internal constructor(
 
     fun fileExists(uriText: String): Boolean = publisher.fileExists(uriText)
 
+    suspend fun allDoneJobsForPlayback(): List<DownloadJob> = withContext(Dispatchers.IO) {
+        resolveAllTerminalJobs().filter { it.state == JobState.DONE }
+    }
+
     internal suspend fun computeHistoryStorageSummary(): HistoryStorageSummary = withContext(Dispatchers.IO) {
         val doneJobs = resolveAllTerminalJobs().filter { it.state == JobState.DONE }
         DownloadAccounting.computeHistoryStorageSummary(doneJobs) { uriText ->

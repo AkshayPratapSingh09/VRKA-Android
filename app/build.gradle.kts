@@ -313,6 +313,7 @@ ksp {
 }
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    maxHeapSize = "2048m"
     jvmArgs(
         "--add-exports=java.base/jdk.internal.access=ALL-UNNAMED",
         "--add-opens=java.base/jdk.internal.access=ALL-UNNAMED",

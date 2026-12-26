@@ -69,6 +69,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.mvrk.vrka.engine.EngineDownloadState
 import com.mvrk.vrka.ui.AppUpdateDialog
+import com.mvrk.vrka.player.ui.VrkaMiniPlayer
+import com.mvrk.vrka.player.ui.VrkaNowPlayingOverlay
 import com.mvrk.vrka.update.AppUpdateCheckState
 import com.mvrk.vrka.update.AppReleaseInfo
 import kotlinx.coroutines.Dispatchers
@@ -82,6 +84,8 @@ fun VrkaRoot(
     openQueueRequests: StateFlow<Long>,
     sharedUrl: StateFlow<String?> = remember { kotlinx.coroutines.flow.MutableStateFlow(null) },
     sharePickerRequest: StateFlow<SharePickerRequest?> = remember { kotlinx.coroutines.flow.MutableStateFlow(null) },
+    pipSupported: Boolean = false,
+    onRequestPip: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val resources = androidx.compose.ui.platform.LocalResources.current
@@ -96,7 +100,14 @@ fun VrkaRoot(
     val historyRecordsPendingMsg = stringResource(R.string.history_records_pending_recovery)
     val clearedDeletedNoneMsg = stringResource(R.string.snackbar_cleared_deleted_none)
     val clearedDeletedSingleMsg = stringResource(R.string.snackbar_cleared_deleted_single)
+    val playerFileUnavailableMsg = stringResource(R.string.snackbar_player_file_unavailable)
     val cleanupRetryFailedMsg = stringResource(R.string.cleanup_retry_failed)
+    val playbackHost = remember(context) { context.vrkaApplication.playbackHost }
+    val playerQueue by playbackHost.player.queue.collectAsStateWithLifecycle()
+    val nowPlayingExpanded by playbackHost.nowPlayingExpanded.collectAsStateWithLifecycle()
+    val inPip by playbackHost.inPip.collectAsStateWithLifecycle()
+    val hasMiniPlayer = playerQueue.currentItem != null && !nowPlayingExpanded && !inPip
+    val playingJobId = playerQueue.currentItem?.jobId
     val jobs by manager.jobs.collectAsStateWithLifecycle()
     val storageStatus by manager.storageStatus.collectAsStateWithLifecycle()
     var queueSearchQuery by rememberSaveable { mutableStateOf("") }
@@ -652,6 +663,23 @@ fun VrkaRoot(
                                         }
                                     },
                                     onClear = manager::clearFinished,
+                                    onPlayMedia = { job, uri ->
+                                        scope.launch {
+                                            val allDone = manager.allDoneJobsForPlayback()
+                                            val played = withContext(Dispatchers.IO) {
+                                                playbackHost.playFromHistory(
+                                                    jobs = allDone,
+                                                    clickedJob = job,
+                                                    clickedUri = uri,
+                                                    fileExists = manager::fileExists,
+                                                )
+                                            }
+                                            if (!played) {
+                                                snackbar.showSnackbar(playerFileUnavailableMsg)
+                                            }
+                                        }
+                                    },
+                                    playingJobId = playingJobId,
                                 )
                             }
                             VrkaDestination.SETTINGS -> {
@@ -687,7 +715,7 @@ fun VrkaRoot(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(bottom = 96.dp),
+                        .padding(bottom = if (hasMiniPlayer) 166.dp else 96.dp),
                 )
 
                 Column(
@@ -698,6 +726,26 @@ fun VrkaRoot(
                         .padding(bottom = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    AnimatedVisibility(
+                        visible = hasMiniPlayer,
+                        enter = slideInVertically(
+                            initialOffsetY = { it },
+                            animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        ) + fadeIn(animationSpec = tween(180)),
+                        exit = slideOutVertically(
+                            targetOffsetY = { it },
+                            animationSpec = tween(180, easing = FastOutSlowInEasing),
+                        ) + fadeOut(animationSpec = tween(140)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                    ) {
+                        VrkaMiniPlayer(
+                            playbackHost = playbackHost,
+                            onExpand = { playbackHost.openNowPlaying() },
+                        )
+                    }
+
                     AnimatedVisibility(
                         visible = stripVisible && primaryActiveJob != null && !isQueueTab,
                         enter = slideInVertically(
@@ -740,6 +788,26 @@ fun VrkaRoot(
                                 )
                             }
                         },
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = (nowPlayingExpanded || inPip) && playerQueue.currentItem != null,
+                    enter = slideInVertically(
+                        initialOffsetY = { it / 6 },
+                        animationSpec = tween(240, easing = FastOutSlowInEasing),
+                    ) + fadeIn(animationSpec = tween(200)),
+                    exit = slideOutVertically(
+                        targetOffsetY = { it / 6 },
+                        animationSpec = tween(200, easing = FastOutSlowInEasing),
+                    ) + fadeOut(animationSpec = tween(160)),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    VrkaNowPlayingOverlay(
+                        playbackHost = playbackHost,
+                        pipSupported = pipSupported,
+                        onRequestPip = onRequestPip,
+                        onOpenExternal = manager::openOutput,
                     )
                 }
 

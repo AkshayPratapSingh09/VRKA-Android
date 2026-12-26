@@ -106,6 +106,8 @@ internal fun JobsScreen(
     onClearAll: ((Boolean) -> Unit)? = null,
     onClearDeleted: (() -> Unit)? = null,
     onClear: (() -> Unit)? = null,
+    onPlayMedia: ((DownloadJob, String) -> Unit)? = null,
+    playingJobId: String? = null,
     onShowFallback: ((String) -> Unit)? = null,
     onSetDestination: ((String, String) -> Unit)? = null,
     searchQuery: String = "",
@@ -496,7 +498,7 @@ internal fun JobsScreen(
                     start = 16.dp,
                     end = 16.dp,
                     top = 8.dp,
-                    bottom = 110.dp,
+                    bottom = if (playingJobId != null) 168.dp else 110.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -505,6 +507,7 @@ internal fun JobsScreen(
                         job = job,
                         isSelectionMode = isSelectionMode,
                         isSelected = job.id in selectedJobIds,
+                        isCurrentlyPlaying = playingJobId != null && job.id == playingJobId,
                         onToggleSelect = {
                             selectedJobIds = if (job.id in selectedJobIds) {
                                 val remaining = selectedJobIds - job.id
@@ -523,6 +526,7 @@ internal fun JobsScreen(
                         onResume = onResume?.let { fn -> { fn(job.id) } },
                         onRetry = { onRetry(job.id) },
                         onOpen = onOpen,
+                        onPlayMedia = onPlayMedia?.let { fn -> { uri -> fn(job, uri) } },
                         onShare = onShare,
                         onDelete = { singleDeleteTarget = job },
                         onShowFallback = onShowFallback?.let { fn -> { fn(job.id) } },
@@ -833,6 +837,7 @@ private fun JobCard(
     job: DownloadJob,
     isSelectionMode: Boolean = false,
     isSelected: Boolean = false,
+    isCurrentlyPlaying: Boolean = false,
     onToggleSelect: (() -> Unit)? = null,
     onEnterSelectionMode: (() -> Unit)? = null,
     onCancel: () -> Unit,
@@ -840,6 +845,7 @@ private fun JobCard(
     onResume: (() -> Unit)? = null,
     onRetry: () -> Unit,
     onOpen: (String) -> Unit,
+    onPlayMedia: ((String) -> Unit)? = null,
     onShare: (String) -> Unit,
     onDelete: () -> Unit,
     onShowFallback: (() -> Unit)? = null,
@@ -848,10 +854,21 @@ private fun JobCard(
     val context = LocalContext.current
     val sizeLabel = downloadSizeLabel(context, job)
     val cardShape = RoundedCornerShape(16.dp)
+    val primaryMediaUri = remember(job.outputUris) {
+        val uris = job.outputUris.map { it.trim() }.filter { it.isNotBlank() }
+        uris.firstOrNull { uri ->
+            val ext = uri.substringBefore('?').substringAfterLast('.', "")
+            ext.isBlank() || !DownloadAccounting.isSubtitleExtension(ext)
+        } ?: uris.firstOrNull()
+    }
     Surface(
         shape = cardShape,
-        color = if (isSelected) VrkaTokens.SurfaceInset else VrkaTokens.SurfaceCard,
-        border = if (isSelected) BorderStroke(1.5.dp, VrkaTokens.BorderActive) else BorderStroke(0.75.dp, VrkaTokens.BorderSubtle),
+        color = if (isSelected || isCurrentlyPlaying) VrkaTokens.SurfaceInset else VrkaTokens.SurfaceCard,
+        border = when {
+            isSelected -> BorderStroke(1.5.dp, VrkaTokens.BorderActive)
+            isCurrentlyPlaying -> BorderStroke(1.25.dp, VrkaTokens.AccentLight)
+            else -> BorderStroke(0.75.dp, VrkaTokens.BorderSubtle)
+        },
         modifier = Modifier
             .fillMaxWidth()
             .then(
@@ -861,7 +878,13 @@ private fun JobCard(
                     Modifier.combinedClickable(
                         onClick = {
                             when {
-                                job.state == JobState.DONE && job.outputUris.isNotEmpty() -> onOpen(job.outputUris.first())
+                                job.state == JobState.DONE && primaryMediaUri != null -> {
+                                    if (onPlayMedia != null) {
+                                        onPlayMedia(primaryMediaUri)
+                                    } else {
+                                        onOpen(primaryMediaUri)
+                                    }
+                                }
                                 job.state == JobState.FAILED -> onRetry()
                                 job.state == JobState.BROWSER_FALLBACK && onShowFallback != null -> onShowFallback()
                                 job.state == JobState.WAITING_FOR_USER && onChooseFolder != null -> onChooseFolder()
@@ -989,8 +1012,33 @@ private fun JobCard(
                         }
                     }
 
-                    if (job.state == JobState.DONE && job.outputUris.isNotEmpty()) {
-                        FolderActionButton(job = job)
+                    if (job.state == JobState.DONE && primaryMediaUri != null) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (onPlayMedia != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(VrkaTokens.SurfaceInset)
+                                        .border(BorderStroke(0.75.dp, VrkaTokens.BorderSubtle), RoundedCornerShape(7.dp))
+                                        .vrkaClickable(shape = RoundedCornerShape(7.dp)) {
+                                            onOpen(primaryMediaUri)
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_external_link),
+                                        contentDescription = stringResource(R.string.menu_open_externally),
+                                        tint = VrkaTokens.TextSecondary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                            }
+                            FolderActionButton(job = job)
+                        }
                     }
                 }
 
