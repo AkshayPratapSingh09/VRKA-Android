@@ -596,4 +596,11 @@ Tem a certeza de que pretende ativar transferências simultâneas?</string>
     <string name="history_storage_media_plural">%1$d multimédia disponíveis</string>
     <string name="history_storage_deleted_single">1 eliminado excluído</string>
     <string name="history_storage_deleted_plural">%1$d eliminados excluídos</string>
+    <string name="cd_clear_history_menu">Opções de limpeza do histórico</string>
+    <string name="menu_clear_deleted">Limpar eliminados</string>
+    <string name="menu_clear_deleted_count">Limpar eliminados (%1$d)</string>
+    <string name="menu_clear_history">Limpar histórico</string>
+    <string name="snackbar_cleared_deleted_none">Sem registos de multimédia removidos para limpar</string>
+    <string name="snackbar_cleared_deleted_single">1 registo de multimédia eliminado removido do histórico</string>
+    <string name="snackbar_cleared_deleted_plural">%1$d registos de multimédia eliminados removidos do histórico</string>
 </resources>

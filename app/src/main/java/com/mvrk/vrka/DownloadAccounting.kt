@@ -92,4 +92,37 @@ internal object DownloadAccounting {
             totalMediaJobsCount = totalMediaJobs,
         )
     }
+
+    /**
+     * Returns finished History job ids whose downloaded media files are all missing from storage.
+     * Jobs that still have at least one existing media output (or no recorded outputs) are kept.
+     */
+    fun findDeletedHistoryJobIds(
+        doneJobs: List<DownloadJob>,
+        probeUri: (String) -> MediaOutputProbe,
+    ): List<String> {
+        val probeCache = HashMap<String, MediaOutputProbe>()
+        val cachedProbe: (String) -> MediaOutputProbe = { uri ->
+            probeCache.getOrPut(uri) { probeUri(uri) }
+        }
+        val deletedIds = ArrayList<String>()
+        for (job in doneJobs) {
+            if (job.state != JobState.DONE) continue
+            val uris = job.outputUris
+                .asSequence()
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .toList()
+            if (uris.isEmpty()) continue
+
+            val probed = uris.map { cachedProbe(it) }
+            val mediaProbes = probed.filter { it.extension == null || !isSubtitleExtension(it.extension) }
+            val targets = if (mediaProbes.isNotEmpty()) mediaProbes else probed
+            if (targets.all { !it.exists }) {
+                deletedIds += job.id
+            }
+        }
+        return deletedIds
+    }
 }

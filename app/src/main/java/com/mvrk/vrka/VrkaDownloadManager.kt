@@ -1996,6 +1996,18 @@ class VrkaDownloadManager internal constructor(
             deleteJobsInternal(target, deleteFiles = deleteFiles)
         }
 
+    suspend fun clearDeletedHistoryRecords(): HistoryDeletionResult =
+        withContext(Dispatchers.IO) {
+            val doneJobs = resolveAllTerminalJobs().filter { it.state == JobState.DONE }
+            val deletedIds = DownloadAccounting.findDeletedHistoryJobIds(doneJobs) { uriText ->
+                publisher.inspectMediaOutput(uriText)
+            }
+            if (deletedIds.isEmpty()) return@withContext HistoryDeletionResult(0, 0)
+            val target = resolveTerminalJobs(deletedIds)
+            if (target.isEmpty()) return@withContext HistoryDeletionResult(0, 0)
+            deleteJobsInternal(target, deleteFiles = false)
+        }
+
     suspend fun deletePlaylistGroup(playlistGroupId: String, deleteFiles: Boolean): HistoryDeletionResult =
         withContext(Dispatchers.IO) {
             if (playlistGroupId.isBlank()) return@withContext HistoryDeletionResult(0, 0)

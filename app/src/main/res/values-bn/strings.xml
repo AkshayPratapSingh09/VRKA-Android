@@ -595,4 +595,11 @@
     <string name="history_storage_media_plural">%1$dটি মিডিয়া উপলব্ধ</string>
     <string name="history_storage_deleted_single">১টি মুছে ফেলা বাদ</string>
     <string name="history_storage_deleted_plural">%1$dটি মুছে ফেলা বাদ</string>
+    <string name="cd_clear_history_menu">ইতিহাস পরিষ্কারের বিকল্প</string>
+    <string name="menu_clear_deleted">মুছে ফেলা সাফ করুন</string>
+    <string name="menu_clear_deleted_count">মুছে ফেলা সাফ করুন (%1$d)</string>
+    <string name="menu_clear_history">ইতিহাস সাফ করুন</string>
+    <string name="snackbar_cleared_deleted_none">মুছে ফেলা মিডিয়ার কোনো রেকর্ড নেই</string>
+    <string name="snackbar_cleared_deleted_single">ইতিহাস থেকে ১টি মুছে ফেলা রেকর্ড সাফ করা হয়েছে</string>
+    <string name="snackbar_cleared_deleted_plural">ইতিহাস থেকে %1$dটি মুছে ফেলা রেকর্ড সাফ করা হয়েছে</string>
 </resources>

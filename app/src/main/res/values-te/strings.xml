@@ -595,4 +595,11 @@
     <string name="history_storage_media_plural">%1$d మీడియా అందుబాటులో ఉన్నాయి</string>
     <string name="history_storage_deleted_single">1 తొలగించినది మినహాయించబడింది</string>
     <string name="history_storage_deleted_plural">%1$d తొలగించినవి మినహాయించబడ్డాయి</string>
+    <string name="cd_clear_history_menu">చరిత్ర శుభ్రపరిచే ఎంపికలు</string>
+    <string name="menu_clear_deleted">తొలగించినవి తీసివేయండి</string>
+    <string name="menu_clear_deleted_count">తొలగించినవి తీసివేయండి (%1$d)</string>
+    <string name="menu_clear_history">చరిత్రను తుడిచివేయండి</string>
+    <string name="snackbar_cleared_deleted_none">తుడిచివేయడానికి తొలగించిన మీడియా రికార్డులు లేవు</string>
+    <string name="snackbar_cleared_deleted_single">చరిత్ర నుండి 1 తొలగించిన మీడియా రికార్డ్ తీసివేయబడింది</string>
+    <string name="snackbar_cleared_deleted_plural">చరిత్ర నుండి %1$d తొలగించిన మీడియా రికార్డులు తీసివేయబడ్డాయి</string>
 </resources>

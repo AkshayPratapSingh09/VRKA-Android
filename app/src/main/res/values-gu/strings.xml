@@ -595,4 +595,11 @@
     <string name="history_storage_media_plural">%1$d મીડિયા ઉપલબ્ધ</string>
     <string name="history_storage_deleted_single">1 કાઢી નાખેલ બાકાત</string>
     <string name="history_storage_deleted_plural">%1$d કાઢી નાખેલા બાકાત</string>
+    <string name="cd_clear_history_menu">ઇતિહાસ સાફ કરવાના વિકલ્પો</string>
+    <string name="menu_clear_deleted">કાઢી નાખેલા સાફ કરો</string>
+    <string name="menu_clear_deleted_count">કાઢી નાખેલા સાફ કરો (%1$d)</string>
+    <string name="menu_clear_history">ઇતિહાસ સાફ કરો</string>
+    <string name="snackbar_cleared_deleted_none">સાફ કરવા માટે કોઈ કાઢી નાખેલ મીડિયા રેકોર્ડ નથી</string>
+    <string name="snackbar_cleared_deleted_single">ઇતિહાસમાંથી 1 કાઢી નાખેલ મીડિયા રેકોર્ડ સાફ કર્યો</string>
+    <string name="snackbar_cleared_deleted_plural">ઇતિહાસમાંથી %1$d કાઢી નાખેલા મીડિયા રેકોર્ડ સાફ કર્યા</string>
 </resources>

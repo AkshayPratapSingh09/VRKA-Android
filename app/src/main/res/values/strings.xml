@@ -595,4 +595,11 @@ Are you sure you want to enable concurrent downloads?</string>
     <string name="history_storage_media_plural">%1$d media available</string>
     <string name="history_storage_deleted_single">1 deleted excluded</string>
     <string name="history_storage_deleted_plural">%1$d deleted excluded</string>
+    <string name="cd_clear_history_menu">History cleanup options</string>
+    <string name="menu_clear_deleted">Clear deleted</string>
+    <string name="menu_clear_deleted_count">Clear deleted (%1$d)</string>
+    <string name="menu_clear_history">Clear history</string>
+    <string name="snackbar_cleared_deleted_none">No removed media records to clear</string>
+    <string name="snackbar_cleared_deleted_single">Cleared 1 deleted media record from history</string>
+    <string name="snackbar_cleared_deleted_plural">Cleared %1$d deleted media records from history</string>
 </resources>

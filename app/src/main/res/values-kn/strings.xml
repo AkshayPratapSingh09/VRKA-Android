@@ -595,4 +595,11 @@
     <string name="history_storage_media_plural">%1$d ಮೀಡಿಯಾ ಲಭ್ಯವಿದೆ</string>
     <string name="history_storage_deleted_single">1 ಅಳಿಸಲಾದನ್ನು ಹೊರತುಪಡಿಸಲಾಗಿದೆ</string>
     <string name="history_storage_deleted_plural">%1$d ಅಳಿಸಲಾದವು ಹೊರತುಪಡಿಸಲಾಗಿದೆ</string>
+    <string name="cd_clear_history_menu">ಇತಿಹಾಸ ತೆರವು ಆಯ್ಕೆಗಳು</string>
+    <string name="menu_clear_deleted">ಅಳಿಸಿದವು ತೆರವುಗೊಳಿಸಿ</string>
+    <string name="menu_clear_deleted_count">ಅಳಿಸಿದವು ತೆರವುಗೊಳಿಸಿ (%1$d)</string>
+    <string name="menu_clear_history">ಇತಿಹಾಸ ತೆರವುಗೊಳಿಸಿ</string>
+    <string name="snackbar_cleared_deleted_none">ತೆರವುಗೊಳಿಸಲು ಅಳಿಸಲಾದ ಮಾಧ್ಯಮ ದಾಖಲೆಗಳಿಲ್ಲ</string>
+    <string name="snackbar_cleared_deleted_single">ಇತಿಹಾಸದಿಂದ 1 ಅಳಿಸಲಾದ ಮಾಧ್ಯಮ ದಾಖಲೆಯನ್ನು ತೆರವುಗೊಳಿಸಲಾಗಿದೆ</string>
+    <string name="snackbar_cleared_deleted_plural">ಇತಿಹಾಸದಿಂದ %1$d ಅಳಿಸಲಾದ ಮಾಧ್ಯಮ ದಾಖಲೆಗಳನ್ನು ತೆರವುಗೊಳಿಸಲಾಗಿದೆ</string>
 </resources>

@@ -43,7 +43,10 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -101,6 +104,7 @@ internal fun JobsScreen(
     onDeleteRecords: ((Collection<String>) -> Unit)? = null,
     onDeleteJobsWithFiles: ((Collection<String>) -> Unit)? = null,
     onClearAll: ((Boolean) -> Unit)? = null,
+    onClearDeleted: (() -> Unit)? = null,
     onClear: (() -> Unit)? = null,
     onShowFallback: ((String) -> Unit)? = null,
     onSetDestination: ((String, String) -> Unit)? = null,
@@ -125,6 +129,7 @@ internal fun JobsScreen(
     var singleDeleteTarget by remember { mutableStateOf<DownloadJob?>(null) }
     var showMultiDeleteRecordsDialog by remember { mutableStateOf(false) }
     var showMultiDeleteFilesDialog by remember { mutableStateOf(false) }
+    var showClearMenu by remember { mutableStateOf(false) }
     var showClearAllDialog by remember { mutableStateOf(false) }
     var clearAllDeleteFilesChecked by remember { mutableStateOf(false) }
 
@@ -219,7 +224,11 @@ internal fun JobsScreen(
                     color = VrkaTokens.TextPrimary,
                 )
                 if (isHistory && displayCount > 0) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val missingCount = historyStorageSummary?.missingMediaCount ?: 0
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         VrkaTextButton(
                             text = stringResource(R.string.btn_select),
                             onClick = {
@@ -228,11 +237,101 @@ internal fun JobsScreen(
                             },
                             color = VrkaTokens.AccentLight,
                         )
-                        VrkaTextButton(
-                            text = stringResource(R.string.btn_clear_history),
-                            onClick = { showClearAllDialog = true },
-                            color = VrkaTokens.TextSecondary,
-                        )
+                        Box {
+                            val triggerShape = RoundedCornerShape(10.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(triggerShape)
+                                    .background(VrkaTokens.SurfaceElevated)
+                                    .border(
+                                        BorderStroke(
+                                            0.75.dp,
+                                            if (missingCount > 0) VrkaTokens.Accent.copy(alpha = 0.45f)
+                                            else VrkaTokens.BorderSubtle,
+                                        ),
+                                        triggerShape,
+                                    )
+                                    .vrkaClickable(shape = triggerShape) { showClearMenu = true },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_delete),
+                                    contentDescription = stringResource(R.string.cd_clear_history_menu),
+                                    tint = if (missingCount > 0) VrkaTokens.AccentLight else VrkaTokens.TextSecondary,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                                if (missingCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(5.dp)
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(VrkaTokens.Accent),
+                                    )
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = showClearMenu,
+                                onDismissRequest = { showClearMenu = false },
+                                containerColor = VrkaTokens.SurfaceElevated,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(0.75.dp, VrkaTokens.BorderSubtle),
+                            ) {
+                                if (onClearDeleted != null) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = if (missingCount > 0) {
+                                                    stringResource(R.string.menu_clear_deleted_count, missingCount)
+                                                } else {
+                                                    stringResource(R.string.menu_clear_deleted)
+                                                },
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = if (missingCount > 0) VrkaTokens.AccentLight else VrkaTokens.TextPrimary,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_delete_sweep),
+                                                contentDescription = null,
+                                                tint = if (missingCount > 0) VrkaTokens.AccentLight else VrkaTokens.TextSecondary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        },
+                                        onClick = {
+                                            showClearMenu = false
+                                            onClearDeleted()
+                                        },
+                                    )
+                                    HorizontalDivider(color = VrkaTokens.BorderSubtle)
+                                }
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = stringResource(R.string.menu_clear_history),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = VrkaTokens.Destructive,
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_delete),
+                                            contentDescription = null,
+                                            tint = VrkaTokens.Destructive,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    onClick = {
+                                        showClearMenu = false
+                                        showClearAllDialog = true
+                                    },
+                                )
+                            }
+                        }
                     }
                 } else if (!isHistory && filteredJobs.isNotEmpty()) {
                     val hasPausable = filteredJobs.any {

@@ -599,4 +599,11 @@
     <string name="history_storage_media_plural">%1$d ملفات وسائط متاحة</string>
     <string name="history_storage_deleted_single">تم استبعاد ملف محذوف واحد</string>
     <string name="history_storage_deleted_plural">تم استبعاد %1$d ملفات محذوفة</string>
+    <string name="cd_clear_history_menu">خيارات تنظيف السجل</string>
+    <string name="menu_clear_deleted">مسح المحذوفة</string>
+    <string name="menu_clear_deleted_count">مسح المحذوفة (%1$d)</string>
+    <string name="menu_clear_history">مسح السجل</string>
+    <string name="snackbar_cleared_deleted_none">لا توجد سجلات لوسائط محذوفة</string>
+    <string name="snackbar_cleared_deleted_single">تمت إزالة سجل وسائط محذوف واحد من السجل</string>
+    <string name="snackbar_cleared_deleted_plural">تمت إزالة %1$d من سجلات الوسائط المحذوفة من السجل</string>
 </resources>

@@ -596,4 +596,11 @@
     <string name="history_storage_media_plural">%1$d archivos disponibles</string>
     <string name="history_storage_deleted_single">1 eliminado excluido</string>
     <string name="history_storage_deleted_plural">%1$d eliminados excluidos</string>
+    <string name="cd_clear_history_menu">Opciones para limpiar historial</string>
+    <string name="menu_clear_deleted">Limpiar eliminados</string>
+    <string name="menu_clear_deleted_count">Limpiar eliminados (%1$d)</string>
+    <string name="menu_clear_history">Borrar historial</string>
+    <string name="snackbar_cleared_deleted_none">No hay registros de medios eliminados</string>
+    <string name="snackbar_cleared_deleted_single">Se eliminó 1 registro faltante del historial</string>
+    <string name="snackbar_cleared_deleted_plural">Se eliminaron %1$d registros faltantes del historial</string>
 </resources>

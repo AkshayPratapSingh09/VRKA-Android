@@ -595,4 +595,11 @@
     <string name="history_storage_media_plural">%1$d मीडिया उपलब्ध</string>
     <string name="history_storage_deleted_single">1 हटाया गया बाहर</string>
     <string name="history_storage_deleted_plural">%1$d हटाए गए बाहर</string>
+    <string name="cd_clear_history_menu">इतिहास साफ़ करने के विकल्प</string>
+    <string name="menu_clear_deleted">हटाए गए साफ़ करें</string>
+    <string name="menu_clear_deleted_count">हटाए गए साफ़ करें (%1$d)</string>
+    <string name="menu_clear_history">इतिहास साफ़ करें</string>
+    <string name="snackbar_cleared_deleted_none">साफ़ करने के लिए कोई हटाई गई मीडिया प्रविष्टि नहीं है</string>
+    <string name="snackbar_cleared_deleted_single">इतिहास से 1 हटाई गई मीडिया प्रविष्टि साफ़ की गई</string>
+    <string name="snackbar_cleared_deleted_plural">इतिहास से %1$d हटाई गई मीडिया प्रविष्टियाँ साफ़ की गईं</string>
 </resources>

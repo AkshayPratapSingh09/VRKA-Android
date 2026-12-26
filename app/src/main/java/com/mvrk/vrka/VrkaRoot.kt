@@ -94,6 +94,8 @@ fun VrkaRoot(
     val historySomeRecordsRetainedMsg = stringResource(R.string.history_some_records_retained_recovery)
     val historySomeFilesRetainedMsg = stringResource(R.string.history_some_files_retained_recovery)
     val historyRecordsPendingMsg = stringResource(R.string.history_records_pending_recovery)
+    val clearedDeletedNoneMsg = stringResource(R.string.snackbar_cleared_deleted_none)
+    val clearedDeletedSingleMsg = stringResource(R.string.snackbar_cleared_deleted_single)
     val cleanupRetryFailedMsg = stringResource(R.string.cleanup_retry_failed)
     val jobs by manager.jobs.collectAsStateWithLifecycle()
     val storageStatus by manager.storageStatus.collectAsStateWithLifecycle()
@@ -620,6 +622,7 @@ fun VrkaRoot(
                                     onClearAll = { deleteFiles ->
                                         scope.launch {
                                             val result = manager.clearAllHistory(deleteFiles)
+                                            historyResumeTick++
                                             if (result.failedFilesCount > 0) {
                                                 snackbar.showSnackbar(
                                                     resources.getString(
@@ -631,6 +634,21 @@ fun VrkaRoot(
                                             } else if (result.deletedRecordsCount == 0 && historyTotal > 0) {
                                                 snackbar.showSnackbar(historyRecordsPendingMsg)
                                             }
+                                        }
+                                    },
+                                    onClearDeleted = {
+                                        scope.launch {
+                                            val result = manager.clearDeletedHistoryRecords()
+                                            historyResumeTick++
+                                            val message = when {
+                                                result.deletedRecordsCount <= 0 -> clearedDeletedNoneMsg
+                                                result.deletedRecordsCount == 1 -> clearedDeletedSingleMsg
+                                                else -> resources.getString(
+                                                    R.string.snackbar_cleared_deleted_plural,
+                                                    result.deletedRecordsCount,
+                                                )
+                                            }
+                                            snackbar.showSnackbar(message)
                                         }
                                     },
                                     onClear = manager::clearFinished,

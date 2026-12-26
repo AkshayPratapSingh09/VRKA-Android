@@ -596,4 +596,11 @@ Tem certeza de que deseja ativar downloads simultâneos?</string>
     <string name="history_storage_media_plural">%1$d mídias disponíveis</string>
     <string name="history_storage_deleted_single">1 excluída ignorada</string>
     <string name="history_storage_deleted_plural">%1$d excluídas ignoradas</string>
+    <string name="cd_clear_history_menu">Opções para limpar histórico</string>
+    <string name="menu_clear_deleted">Limpar excluídos</string>
+    <string name="menu_clear_deleted_count">Limpar excluídos (%1$d)</string>
+    <string name="menu_clear_history">Limpar histórico</string>
+    <string name="snackbar_cleared_deleted_none">Nenhum registro de mídia removida para limpar</string>
+    <string name="snackbar_cleared_deleted_single">1 registro de mídia excluída removido do histórico</string>
+    <string name="snackbar_cleared_deleted_plural">%1$d registros de mídia excluída removidos do histórico</string>
 </resources>

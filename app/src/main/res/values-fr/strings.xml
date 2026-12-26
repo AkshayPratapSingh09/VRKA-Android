@@ -596,4 +596,11 @@ Voulez-vous vraiment activer les téléchargements simultanés ?</string>
     <string name="history_storage_media_plural">%1$d médias disponibles</string>
     <string name="history_storage_deleted_single">1 supprimé exclu</string>
     <string name="history_storage_deleted_plural">%1$d supprimés exclus</string>
+    <string name="cd_clear_history_menu">Options de nettoyage de l’historique</string>
+    <string name="menu_clear_deleted">Nettoyer supprimés</string>
+    <string name="menu_clear_deleted_count">Nettoyer supprimés (%1$d)</string>
+    <string name="menu_clear_history">Effacer l’historique</string>
+    <string name="snackbar_cleared_deleted_none">Aucune entrée média manquante à effacer</string>
+    <string name="snackbar_cleared_deleted_single">1 entrée média supprimée retirée de l’historique</string>
+    <string name="snackbar_cleared_deleted_plural">%1$d entrées média supprimées retirées de l’historique</string>
 </resources>

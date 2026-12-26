@@ -91,4 +91,72 @@ class DownloadAccountingTest {
         assertEquals(1, summary.missingMediaCount)
         assertEquals(3, summary.totalMediaJobsCount)
     }
+
+    @Test
+    fun findDeletedHistoryJobIdsTargetsOnlyJobsWhoseMediaFilesWereAllRemoved() {
+        val intact = tempFolder.newFile("kept.mp4").apply { writeBytes(ByteArray(100)) }
+        val removed = tempFolder.newFile("removed.mp4").apply {
+            writeBytes(ByteArray(100))
+            delete()
+        }
+        val removedSecond = tempFolder.newFile("removed2.m4a").apply {
+            writeBytes(ByteArray(100))
+            delete()
+        }
+        val existingSub = tempFolder.newFile("removed.en.srt").apply { writeBytes(ByteArray(10)) }
+
+        val intactJob = DownloadJob(
+            id = "intact",
+            request = DownloadRequest(url = "https://example.test/1"),
+            state = JobState.DONE,
+            outputUris = listOf(intact.toURI().toString()),
+        )
+        val partialPlaylistJob = DownloadJob(
+            id = "partial",
+            request = DownloadRequest(url = "https://example.test/2"),
+            state = JobState.DONE,
+            outputUris = listOf(intact.toURI().toString(), removed.toURI().toString()),
+        )
+        val deletedWithExistingSidecarJob = DownloadJob(
+            id = "deleted-with-sub",
+            request = DownloadRequest(url = "https://example.test/3"),
+            state = JobState.DONE,
+            outputUris = listOf(removed.toURI().toString(), existingSub.toURI().toString()),
+        )
+        val deletedSecondJob = DownloadJob(
+            id = "deleted-2",
+            request = DownloadRequest(url = "https://example.test/4"),
+            state = JobState.DONE,
+            outputUris = listOf(removedSecond.toURI().toString()),
+        )
+        val noOutputJob = DownloadJob(
+            id = "no-outputs",
+            request = DownloadRequest(url = "https://example.test/5"),
+            state = JobState.DONE,
+            outputUris = emptyList(),
+        )
+        val runningJob = DownloadJob(
+            id = "downloading",
+            request = DownloadRequest(url = "https://example.test/6"),
+            state = JobState.DOWNLOADING,
+            outputUris = listOf(removed.toURI().toString()),
+        )
+
+        var probeCalls = 0
+        val deletedIds = DownloadAccounting.findDeletedHistoryJobIds(
+            listOf(intactJob, partialPlaylistJob, deletedWithExistingSidecarJob, deletedSecondJob, noOutputJob, runningJob),
+        ) { uriText ->
+            probeCalls++
+            val file = java.io.File(java.net.URI(uriText))
+            MediaOutputProbe(
+                exists = file.isFile,
+                bytes = if (file.isFile) file.length() else 0L,
+                extension = file.extension.takeIf { it.isNotBlank() },
+            )
+        }
+
+        assertEquals(listOf("deleted-with-sub", "deleted-2"), deletedIds)
+        // intact, removed, removed.en.srt, removed2 -> 4 unique URIs probed once each.
+        assertEquals(4, probeCalls)
+    }
 }

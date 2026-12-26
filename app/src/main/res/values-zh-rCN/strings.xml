@@ -594,4 +594,11 @@
     <string name="history_storage_media_plural">%1$d 个可用媒体</string>
     <string name="history_storage_deleted_single">已排除 1 个已删除项</string>
     <string name="history_storage_deleted_plural">已排除 %1$d 个已删除项</string>
+    <string name="cd_clear_history_menu">历史清理选项</string>
+    <string name="menu_clear_deleted">清理已删除项</string>
+    <string name="menu_clear_deleted_count">清理已删除项 (%1$d)</string>
+    <string name="menu_clear_history">清空历史记录</string>
+    <string name="snackbar_cleared_deleted_none">没有可清理的已删除媒体记录</string>
+    <string name="snackbar_cleared_deleted_single">已从历史记录中清除 1 条已删除媒体记录</string>
+    <string name="snackbar_cleared_deleted_plural">已从历史记录中清除 %1$d 条已删除媒体记录</string>
 </resources>

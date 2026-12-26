@@ -595,4 +595,11 @@ Möchten Sie parallele Downloads wirklich aktivieren?</string>
     <string name="history_storage_media_plural">%1$d Medien verfügbar</string>
     <string name="history_storage_deleted_single">1 gelöschte ausgeschlossen</string>
     <string name="history_storage_deleted_plural">%1$d gelöschte ausgeschlossen</string>
+    <string name="cd_clear_history_menu">Verlaufs-Bereinigungsoptionen</string>
+    <string name="menu_clear_deleted">Gelöschte entfernen</string>
+    <string name="menu_clear_deleted_count">Gelöschte entfernen (%1$d)</string>
+    <string name="menu_clear_history">Verlauf leeren</string>
+    <string name="snackbar_cleared_deleted_none">Keine fehlenden Medieneinträge zum Bereinigen</string>
+    <string name="snackbar_cleared_deleted_single">1 gelöschter Medieneintrag aus dem Verlauf entfernt</string>
+    <string name="snackbar_cleared_deleted_plural">%1$d gelöschte Medieneinträge aus dem Verlauf entfernt</string>
 </resources>
