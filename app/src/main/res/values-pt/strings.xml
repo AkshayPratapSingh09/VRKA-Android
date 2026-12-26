@@ -591,4 +591,9 @@ Tem a certeza de que pretende ativar transferências simultâneas?</string>
     <string name="search_downloads_empty_title">Sem transferências correspondentes</string>
     <string name="search_downloads_empty_desc">Nenhuma transferência corresponde a %1$s</string>
     <string name="btn_clear_search">Limpar pesquisa</string>
+    <string name="history_storage_label">Armazenamento usado</string>
+    <string name="history_storage_media_single">1 multimédia disponível</string>
+    <string name="history_storage_media_plural">%1$d multimédia disponíveis</string>
+    <string name="history_storage_deleted_single">1 eliminado excluído</string>
+    <string name="history_storage_deleted_plural">%1$d eliminados excluídos</string>
 </resources>

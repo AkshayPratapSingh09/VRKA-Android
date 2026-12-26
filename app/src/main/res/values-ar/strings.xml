@@ -594,4 +594,9 @@
     <string name="search_downloads_empty_title">لا توجد تنزيلات مطابقة</string>
     <string name="search_downloads_empty_desc">لا توجد تنزيلات تطابق %1$s</string>
     <string name="btn_clear_search">مسح البحث</string>
+    <string name="history_storage_label">مساحة التنزيلات</string>
+    <string name="history_storage_media_single">ملف وسائط واحد متاح</string>
+    <string name="history_storage_media_plural">%1$d ملفات وسائط متاحة</string>
+    <string name="history_storage_deleted_single">تم استبعاد ملف محذوف واحد</string>
+    <string name="history_storage_deleted_plural">تم استبعاد %1$d ملفات محذوفة</string>
 </resources>

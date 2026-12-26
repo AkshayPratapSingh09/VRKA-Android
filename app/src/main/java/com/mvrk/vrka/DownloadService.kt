@@ -90,7 +90,19 @@ class DownloadService : Service() {
         isRunning = true
         DownloadNotifications.ensureChannel(this)
         val initialActive = manager.jobs.value.filter { it.state.isForegroundWork || it.state == JobState.PAUSED }
-        syncNotifications(initialActive, force = true)
+        if (initialActive.isNotEmpty()) {
+            syncNotifications(initialActive, force = true)
+        } else {
+            // Promote with a temporary foreground notification if started via startForegroundService
+            // just as the queue became empty so Android never raises a foreground start timeout.
+            val fallbackPlan = DownloadNotificationPlan(
+                foregroundId = PENDING_NOTIFICATION_ID,
+                foregroundNotification = DownloadNotifications.build(this, null),
+                classicNotifications = emptyMap(),
+                activeIds = setOf(PENDING_NOTIFICATION_ID),
+            )
+            applyPlanAsForeground(fallbackPlan)
+        }
         serviceScope.launch {
             manager.jobs.collectLatest { syncNotifications(it) }
         }
@@ -210,7 +222,9 @@ class DownloadService : Service() {
             jobs = visible,
             style = style,
         )
-        applyPlanAsForeground(plan)
+        if (!applyPlanAsForeground(plan)) {
+            return
+        }
         plan.classicNotifications.forEach { (id, notification) ->
             runCatching { notificationManager.notify(id, notification) }
         }
@@ -294,18 +308,51 @@ class DownloadService : Service() {
         stopSelf()
     }
 
-    private fun applyPlanAsForeground(plan: DownloadNotificationPlan) {
+    private fun applyPlanAsForeground(plan: DownloadNotificationPlan): Boolean {
         val id = plan.foregroundId
-        if (foregroundNotificationId != null && foregroundNotificationId != id) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
+        val previousId = foregroundNotificationId
+        return try {
+            // Calling startForeground(newId, ...) replaces an active foreground notification
+            // atomically without dropping foreground state mid-transition on Android 12-16.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(id, plan.foregroundNotification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            } else {
+                startForeground(id, plan.foregroundNotification)
+            }
+            if (previousId != null && previousId != id) {
+                runCatching { notificationManager.cancel(previousId) }
+            }
+            foregroundNotificationId = id
+            postedJobNotifications.add(id)
+            true
+        } catch (e: RuntimeException) {
+            if (!isForegroundStartRestriction(e)) throw e
+            android.util.Log.w(
+                "VRKA",
+                "Foreground promotion disallowed while backgrounded; handing off notifications: ${e.message}",
+            )
+            foregroundTimedOut = true
+            pausedDemoteJob?.cancel()
+            if (DownloadTransferRuntime.isTransferJobRunning) {
+                handingOffToTransferJob = true
+                DownloadTransferRuntime.requestNotificationRefresh()
+            } else {
+                runCatching { notificationManager.notify(id, plan.foregroundNotification) }
+                plan.classicNotifications.forEach { (classicId, notification) ->
+                    runCatching { notificationManager.notify(classicId, notification) }
+                }
+                postedJobNotifications.addAll(plan.activeIds)
+            }
+            foregroundNotificationId = null
+            stopSelf()
+            false
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(id, plan.foregroundNotification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(id, plan.foregroundNotification)
-        }
-        foregroundNotificationId = id
-        postedJobNotifications.add(id)
+    }
+
+    private fun isForegroundStartRestriction(error: RuntimeException): Boolean {
+        if (error is SecurityException || error is IllegalStateException) return true
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            error is android.app.ForegroundServiceStartNotAllowedException
     }
 
     companion object {
@@ -332,6 +379,7 @@ class DownloadService : Service() {
         }
 
         fun stopIfIdle(context: Context) {
+            if (!isRunning) return
             context.startService(
                 Intent(context, DownloadService::class.java).setAction(ACTION_STOP_IF_IDLE),
             )

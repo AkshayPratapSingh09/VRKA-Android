@@ -591,4 +591,9 @@ Voulez-vous vraiment activer les téléchargements simultanés ?</string>
     <string name="search_downloads_empty_title">Aucun téléchargement correspondant</string>
     <string name="search_downloads_empty_desc">Aucun téléchargement ne correspond à %1$s</string>
     <string name="btn_clear_search">Effacer la recherche</string>
+    <string name="history_storage_label">Stockage utilisé</string>
+    <string name="history_storage_media_single">1 média disponible</string>
+    <string name="history_storage_media_plural">%1$d médias disponibles</string>
+    <string name="history_storage_deleted_single">1 supprimé exclu</string>
+    <string name="history_storage_deleted_plural">%1$d supprimés exclus</string>
 </resources>

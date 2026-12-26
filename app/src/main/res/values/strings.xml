@@ -590,4 +590,9 @@ Are you sure you want to enable concurrent downloads?</string>
     <string name="search_downloads_empty_title">No matching downloads</string>
     <string name="search_downloads_empty_desc">No downloads match %1$s</string>
     <string name="btn_clear_search">Clear search</string>
+    <string name="history_storage_label">Downloaded storage</string>
+    <string name="history_storage_media_single">1 media available</string>
+    <string name="history_storage_media_plural">%1$d media available</string>
+    <string name="history_storage_deleted_single">1 deleted excluded</string>
+    <string name="history_storage_deleted_plural">%1$d deleted excluded</string>
 </resources>

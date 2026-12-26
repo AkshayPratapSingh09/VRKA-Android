@@ -590,4 +590,9 @@
     <string name="search_downloads_empty_title">ಹೊಂದಾಣಿಕೆಯಾಗುವ ಡೌನ್‌ಲೋಡ್‌ಗಳಿಲ್ಲ</string>
     <string name="search_downloads_empty_desc">%1$s ಗೆ ಹೊಂದಿಕೆಯಾಗುವ ಡೌನ್‌ಲೋಡ್‌ಗಳಿಲ್ಲ</string>
     <string name="btn_clear_search">ಹುಡುಕಾಟ ತೆರವುಗೊಳಿಸಿ</string>
+    <string name="history_storage_label">ಡೌನ್‌ಲೋಡ್ ಸಂಗ್ರಹಣೆ</string>
+    <string name="history_storage_media_single">1 ಮೀಡಿಯಾ ಲಭ್ಯವಿದೆ</string>
+    <string name="history_storage_media_plural">%1$d ಮೀಡಿಯಾ ಲಭ್ಯವಿದೆ</string>
+    <string name="history_storage_deleted_single">1 ಅಳಿಸಲಾದನ್ನು ಹೊರತುಪಡಿಸಲಾಗಿದೆ</string>
+    <string name="history_storage_deleted_plural">%1$d ಅಳಿಸಲಾದವು ಹೊರತುಪಡಿಸಲಾಗಿದೆ</string>
 </resources>

@@ -591,4 +591,9 @@ Tem certeza de que deseja ativar downloads simultâneos?</string>
     <string name="search_downloads_empty_title">Nenhum download correspondente</string>
     <string name="search_downloads_empty_desc">Nenhum download corresponde a %1$s</string>
     <string name="btn_clear_search">Limpar pesquisa</string>
+    <string name="history_storage_label">Armazenamento usado</string>
+    <string name="history_storage_media_single">1 mídia disponível</string>
+    <string name="history_storage_media_plural">%1$d mídias disponíveis</string>
+    <string name="history_storage_deleted_single">1 excluída ignorada</string>
+    <string name="history_storage_deleted_plural">%1$d excluídas ignoradas</string>
 </resources>

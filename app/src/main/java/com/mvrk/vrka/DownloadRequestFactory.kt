@@ -227,6 +227,7 @@ internal object DownloadRequestFactory {
         cookieJarFile: File? = null,
         cookieJarRoot: File? = null,
         egressProxyUrl: String? = null,
+        mergeFormat: String? = "mp4",
     ): YoutubeDLRequest {
         val options = job.request
         val source = options.resolvedMediaUrl ?: options.url
@@ -294,7 +295,9 @@ internal object DownloadRequestFactory {
                 if (options.prefer60Fps) {
                     addOption("-S", "res,fps")
                 }
-                addOption("--merge-output-format", "mp4")
+                if (!mergeFormat.isNullOrBlank()) {
+                    addOption("--merge-output-format", mergeFormat)
+                }
                 if (options.embedThumbnail) {
                     addOption("--embed-thumbnail")
                     addOption("--convert-thumbnails", "jpg")
@@ -473,7 +476,18 @@ internal object DownloadRequestFactory {
             tiers.add("bestvideo$heightFilter[fps>=60]+bestaudio")
         }
         tiers.add("bestvideo$heightFilter+bestaudio")
-        if (heightFilter.isNotEmpty()) {
+        if (height != null && height in 1..480) {
+            // Support vertical/portrait streams (e.g. 360x640) where short edge matches `width`.
+            tiers.add("bestvideo[width<=$height]+bestaudio")
+            tiers.add("best$heightFilter")
+            tiers.add("best[width<=$height]")
+            if (height <= 240) {
+                // When tiny tiers like 120p are unavailable (YouTube bottoms out at 144p), pick
+                // the lowest available resolution instead of jumping to 1080p/4K via `/best`.
+                tiers.add("worstvideo+bestaudio")
+                tiers.add("worst")
+            }
+        } else if (heightFilter.isNotEmpty()) {
             tiers.add("best$heightFilter")
         }
         tiers.add("best")

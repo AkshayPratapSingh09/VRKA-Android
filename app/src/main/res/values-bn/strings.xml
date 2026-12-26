@@ -590,4 +590,9 @@
     <string name="search_downloads_empty_title">কোনো মিল পাওয়া যায়নি</string>
     <string name="search_downloads_empty_desc">%1$s-এর সাথে মিল আছে এমন কোনো ডাউনলোড নেই</string>
     <string name="btn_clear_search">অনুসন্ধান মুছুন</string>
+    <string name="history_storage_label">ডাউনলোড করা স্টোরেজ</string>
+    <string name="history_storage_media_single">১টি মিডিয়া উপলব্ধ</string>
+    <string name="history_storage_media_plural">%1$dটি মিডিয়া উপলব্ধ</string>
+    <string name="history_storage_deleted_single">১টি মুছে ফেলা বাদ</string>
+    <string name="history_storage_deleted_plural">%1$dটি মুছে ফেলা বাদ</string>
 </resources>

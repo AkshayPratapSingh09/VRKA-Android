@@ -122,20 +122,34 @@ fun cleanErrorOutput(errorMessage: String): String {
     if (errorMessage.isBlank()) return errorMessage
     val lines = errorMessage.lines().map { it.trim() }.filter { it.isNotBlank() }
 
-    // If there are explicit yt-dlp error lines, prioritize them
+    // If there are explicit yt-dlp error lines with actual detail, prioritize them.
+    // Ignore bare empty "ERROR:" lines so they do not mask real diagnostics below them.
     val errorLines = lines.filter { line ->
-        line.startsWith("ERROR:", ignoreCase = true) ||
-        line.startsWith("yt-dlp: error:", ignoreCase = true) ||
-        line.startsWith("Traceback (most recent call last):", ignoreCase = true)
+        val hasErrorPrefix = line.startsWith("ERROR:", ignoreCase = true) ||
+            line.startsWith("yt-dlp: error:", ignoreCase = true)
+        when {
+            hasErrorPrefix -> {
+                val payload = line.substringAfter(':', "").trim()
+                val nestedPayload = if (payload.startsWith("error:", ignoreCase = true)) {
+                    payload.substringAfter(':', "").trim()
+                } else {
+                    payload
+                }
+                nestedPayload.isNotBlank()
+            }
+            line.startsWith("Traceback (most recent call last):", ignoreCase = true) -> true
+            else -> false
+        }
     }
     if (errorLines.isNotEmpty()) {
         return errorLines.joinToString("\n")
     }
 
-    // Filter out benign extractor impersonation warnings
+    // Filter out benign extractor impersonation warnings and bare empty ERROR: prefixes.
     val nonWarningLines = lines.filterNot { line ->
         line.contains("The extractor specified to use impersonation", ignoreCase = true) ||
-        (line.startsWith("WARNING:", ignoreCase = true) && line.contains("impersonat", ignoreCase = true))
+            (line.startsWith("WARNING:", ignoreCase = true) && line.contains("impersonat", ignoreCase = true)) ||
+            Regex("""^(?:yt-dlp:\s*)?error:\s*$""", RegexOption.IGNORE_CASE).matches(line)
     }
     return if (nonWarningLines.isNotEmpty()) {
         nonWarningLines.joinToString("\n")
@@ -405,6 +419,46 @@ fun isThumbnailFailure(errorMessage: String, executionOutput: String = ""): Bool
         return true
     }
     return false
+}
+
+/**
+ * Detects when `--merge-output-format mp4` failed during FFmpeg container muxing (e.g.
+ * VP9/Opus/Vorbis stream codecs incompatible with MP4) after transfer completed, so VRKA
+ * can preserve the streams by retrying merge in their native container without forcing MP4.
+ */
+fun isContainerMuxFailure(errorMessage: String, executionOutput: String = ""): Boolean {
+    val combined = "$errorMessage\n$executionOutput".lowercase()
+    if (isSubtitleFailure(errorMessage, executionOutput) || isThumbnailFailure(errorMessage, executionOutput)) {
+        return false
+    }
+    val hasFfmpegOrMerger = "[merger]" in combined ||
+        "postprocessing: ffmpeg" in combined ||
+        "ffmpeg error" in combined ||
+        "ffmpeg execution failed" in combined ||
+        "postprocessing failed" in combined
+    if (!hasFfmpegOrMerger) return false
+    return containsAny(
+        combined,
+        "could not find tag for codec",
+        "codec not currently supported in container",
+        "muxing",
+        "invalid data found",
+        "error opening output",
+        "error writing trailer",
+        "conversion failed",
+        "track #",
+        "mp4",
+    )
+}
+
+/**
+ * Detects when yt-dlp rejects a strict format filter (such as `[fps>=60]`) so VRKA can
+ * deterministically fall back once without changing the user's primary quality intent.
+ */
+fun isRequestedFormatUnavailableFailure(errorMessage: String, executionOutput: String = ""): Boolean {
+    val combined = "$errorMessage\n$executionOutput".lowercase()
+    return "requested format is not available" in combined ||
+        "requested format not available" in combined
 }
 
 /**

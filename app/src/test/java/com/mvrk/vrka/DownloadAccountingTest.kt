@@ -35,4 +35,60 @@ class DownloadAccountingTest {
                 assertTrue("$extension must count as media", DownloadAccounting.isMediaExtension(extension))
             }
     }
+
+    @Test
+    fun historyStorageSummaryAdjustsForDeletedFilesAndExcludesSidecars() {
+        val f1 = tempFolder.newFile("video1.mp4").apply { writeBytes(ByteArray(12_000)) }
+        val f2 = tempFolder.newFile("audio2.mp3").apply { writeBytes(ByteArray(5_000)) }
+        val sub1 = tempFolder.newFile("video1.en.srt").apply { writeBytes(ByteArray(400)) }
+        val deletedFile = tempFolder.newFile("deleted.mp4").apply {
+            writeBytes(ByteArray(99_000))
+            delete()
+        }
+
+        val done1 = DownloadJob(
+            id = "done-1",
+            request = DownloadRequest(url = "https://example.test/1"),
+            state = JobState.DONE,
+            actualFinalFileBytes = 12_000L,
+            outputUris = listOf(f1.toURI().toString(), sub1.toURI().toString()),
+        )
+        val done2 = DownloadJob(
+            id = "done-2",
+            request = DownloadRequest(url = "https://example.test/2"),
+            state = JobState.DONE,
+            actualFinalFileBytes = 5_000L,
+            outputUris = listOf(f2.toURI().toString()),
+        )
+        val doneDeleted = DownloadJob(
+            id = "done-deleted",
+            request = DownloadRequest(url = "https://example.test/3"),
+            state = JobState.DONE,
+            actualFinalFileBytes = 99_000L,
+            outputUris = listOf(deletedFile.toURI().toString()),
+        )
+        val failedIgnored = DownloadJob(
+            id = "failed-1",
+            request = DownloadRequest(url = "https://example.test/4"),
+            state = JobState.FAILED,
+            actualFinalFileBytes = 50_000L,
+            outputUris = listOf(f1.toURI().toString()),
+        )
+
+        val summary = DownloadAccounting.computeHistoryStorageSummary(
+            listOf(done1, done2, doneDeleted, failedIgnored),
+        ) { uriText ->
+            val file = java.io.File(java.net.URI(uriText))
+            MediaOutputProbe(
+                exists = file.isFile,
+                bytes = if (file.isFile) file.length() else 0L,
+                extension = file.extension.takeIf { it.isNotBlank() },
+            )
+        }
+
+        assertEquals(17_000L, summary.totalBytes)
+        assertEquals(2, summary.availableMediaCount)
+        assertEquals(1, summary.missingMediaCount)
+        assertEquals(3, summary.totalMediaJobsCount)
+    }
 }

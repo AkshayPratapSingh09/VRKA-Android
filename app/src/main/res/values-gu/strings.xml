@@ -590,4 +590,9 @@
     <string name="search_downloads_empty_title">કોઈ મેળ ખાતા ડાઉનલોડ નથી</string>
     <string name="search_downloads_empty_desc">%1$s સાથે મેળ ખાતું કોઈ ડાઉનલોડ નથી</string>
     <string name="btn_clear_search">શોધ સાફ કરો</string>
+    <string name="history_storage_label">ડાઉનલોડ કરેલ સ્ટોરેજ</string>
+    <string name="history_storage_media_single">1 મીડિયા ઉપલબ્ધ</string>
+    <string name="history_storage_media_plural">%1$d મીડિયા ઉપલબ્ધ</string>
+    <string name="history_storage_deleted_single">1 કાઢી નાખેલ બાકાત</string>
+    <string name="history_storage_deleted_plural">%1$d કાઢી નાખેલા બાકાત</string>
 </resources>

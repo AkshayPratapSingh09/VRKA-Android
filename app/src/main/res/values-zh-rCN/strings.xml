@@ -589,4 +589,9 @@
     <string name="search_downloads_empty_title">没有匹配的下载</string>
     <string name="search_downloads_empty_desc">没有与 %1$s 匹配的下载</string>
     <string name="btn_clear_search">清除搜索</string>
+    <string name="history_storage_label">已用存储空间</string>
+    <string name="history_storage_media_single">1 个可用媒体</string>
+    <string name="history_storage_media_plural">%1$d 个可用媒体</string>
+    <string name="history_storage_deleted_single">已排除 1 个已删除项</string>
+    <string name="history_storage_deleted_plural">已排除 %1$d 个已删除项</string>
 </resources>

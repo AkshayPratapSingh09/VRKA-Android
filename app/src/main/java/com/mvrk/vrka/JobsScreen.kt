@@ -108,6 +108,7 @@ internal fun JobsScreen(
     onSearchQueryChange: ((String) -> Unit)? = null,
     searchPlaceholder: String = "",
     hasUnfilteredJobs: Boolean = (if (pagedJobs != null) totalJobCount else jobs.size) > 0 || searchQuery.isNotBlank(),
+    historyStorageSummary: HistoryStorageSummary? = null,
 ) {
     val context = LocalContext.current
     val isHistory = onClear != null || onClearAll != null
@@ -271,6 +272,18 @@ internal fun JobsScreen(
                 },
                 onQueryChange = onSearchQueryChange,
                 onClear = { onSearchQueryChange("") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 10.dp),
+            )
+        }
+
+        if (isHistory && historyStorageSummary != null &&
+            (historyStorageSummary.availableMediaCount > 0 || historyStorageSummary.missingMediaCount > 0)
+        ) {
+            HistoryStorageSummaryBar(
+                summary = historyStorageSummary,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
@@ -1474,6 +1487,80 @@ private fun JobsSearchBar(
                         contentDescription = stringResource(R.string.btn_clear_search),
                         tint = VrkaTokens.TextSecondary,
                         modifier = Modifier.size(13.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryStorageSummaryBar(
+    summary: HistoryStorageSummary,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val locale = remember(context) { LocaleHelper.activeLocale(context) }
+    val sizeText = remember(summary.totalBytes, locale) {
+        formatDownloadBytes(summary.totalBytes, locale)
+    }
+    val mediaCountText = if (summary.availableMediaCount == 1) {
+        stringResource(R.string.history_storage_media_single)
+    } else {
+        stringResource(R.string.history_storage_media_plural, summary.availableMediaCount)
+    }
+    val deletedText = when {
+        summary.missingMediaCount == 1 -> stringResource(R.string.history_storage_deleted_single)
+        summary.missingMediaCount > 1 -> stringResource(R.string.history_storage_deleted_plural, summary.missingMediaCount)
+        else -> null
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = VrkaTokens.SurfaceCard,
+        border = BorderStroke(0.75.dp, VrkaTokens.BorderSubtle),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.history_storage_label),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VrkaTokens.TextTertiary,
+                )
+                Text(
+                    text = sizeText,
+                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = VrkaMonoFamily),
+                    fontWeight = FontWeight.Bold,
+                    color = VrkaTokens.AccentLight,
+                )
+            }
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = mediaCountText,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = VrkaMonoFamily),
+                    fontWeight = FontWeight.SemiBold,
+                    color = VrkaTokens.TextPrimary,
+                )
+                if (deletedText != null) {
+                    Text(
+                        text = deletedText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VrkaTokens.TextTertiary,
                     )
                 }
             }

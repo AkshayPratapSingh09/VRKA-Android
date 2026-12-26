@@ -100,6 +100,18 @@ fun VrkaRoot(
     var queueSearchQuery by rememberSaveable { mutableStateOf("") }
     var historySearchQuery by rememberSaveable { mutableStateOf("") }
     var debouncedHistoryQuery by remember { mutableStateOf("") }
+    var historyStorageSummary by remember { mutableStateOf<HistoryStorageSummary?>(null) }
+    var historyResumeTick by remember { mutableStateOf(0) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                historyResumeTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(historySearchQuery) {
         val trimmed = historySearchQuery.trim()
         if (trimmed.isEmpty()) {
@@ -153,6 +165,14 @@ fun VrkaRoot(
         pageCount = { destinations.size },
     )
     val destination = destinations[pagerState.currentPage]
+    val doneJobsSignature = remember(jobs) {
+        jobs.filter { it.state == JobState.DONE }.map { "${it.id}:${it.outputUris.size}:${it.actualFinalFileBytes ?: 0L}" }
+    }
+    LaunchedEffect(destination, doneJobsSignature, historyResumeTick) {
+        if (destination == VrkaDestination.HISTORY || historyStorageSummary == null) {
+            historyStorageSummary = manager.computeHistoryStorageSummary()
+        }
+    }
     var pendingDownload by remember { mutableStateOf<PendingDownload?>(null) }
     var pendingRequestTitle by remember { mutableStateOf("") }
     var pendingRequestUploader by remember { mutableStateOf("") }
@@ -559,6 +579,7 @@ fun VrkaRoot(
                                     onSearchQueryChange = { historySearchQuery = it },
                                     searchPlaceholder = stringResource(R.string.search_history_hint),
                                     hasUnfilteredJobs = unfilteredHistoryTotal > 0 || historySearchQuery.isNotBlank(),
+                                    historyStorageSummary = historyStorageSummary,
                                     onCancel = manager::cancel,
                                     onRetry = { id -> scope.launch { manager.retry(id) } },
                                     onOpen = manager::openOutput,
@@ -762,8 +783,12 @@ fun VrkaRoot(
                             activeSharePicker = null
                         },
                         onEnqueue = { downloadRequest, title, uploader, thumbnailUrl, durationText ->
+                            val configuredTreeUri = downloadRequest.destinationTreeUri
+                                ?: settings.outputTreeUri.takeIf {
+                                    it.isNotBlank() && OutputPublisher.isDestinationValid(context, it)
+                                }
                             enqueue(
-                                request = downloadRequest,
+                                request = downloadRequest.copy(destinationTreeUri = configuredTreeUri),
                                 estimate = null,
                                 title = title,
                                 uploader = uploader,

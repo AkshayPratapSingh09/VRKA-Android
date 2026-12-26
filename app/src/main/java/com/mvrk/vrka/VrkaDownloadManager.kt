@@ -1624,6 +1624,16 @@ class VrkaDownloadManager internal constructor(
         url: String,
         onProgress: (elapsedSec: Int, stage: String) -> Unit = { _, _ -> },
     ): Result<ProbedMediaDetails> = withContext(Dispatchers.IO) {
+        val runtimeVersion = normalizedVersion(ytDlpRuntimeManager.activeVersion())
+        val cachedJson = metadataRepository.cachedDocumentJson(DownloadRequest(url = url), runtimeVersion)
+            ?: metadataRepository.cachedDocumentJson(
+                DownloadRequest(url = url, quality = settingsRepository.settings.value.defaultQuality),
+                runtimeVersion,
+            )
+        val parsedCached = cachedJson?.let { ShareFormatExtractor.parseMetadataJson(url, it) }
+        if (parsedCached != null) {
+            return@withContext Result.success(parsedCached)
+        }
         ensureInitialized()
         ShareFormatExtractor.probeUrl(context, url, onProgress)
     }
@@ -1930,6 +1940,13 @@ class VrkaDownloadManager internal constructor(
     }
 
     fun fileExists(uriText: String): Boolean = publisher.fileExists(uriText)
+
+    internal suspend fun computeHistoryStorageSummary(): HistoryStorageSummary = withContext(Dispatchers.IO) {
+        val doneJobs = resolveAllTerminalJobs().filter { it.state == JobState.DONE }
+        DownloadAccounting.computeHistoryStorageSummary(doneJobs) { uriText ->
+            publisher.inspectMediaOutput(uriText)
+        }
+    }
 
     fun deleteHistoryRecord(jobId: String) {
         scope.launch(Dispatchers.IO) {
@@ -2685,6 +2702,55 @@ class VrkaDownloadManager internal constructor(
                 if (isStoppedOrStale(jobId, transferEpoch)) return
             }
 
+            // Container mux fallback: if `--merge-output-format mp4` fails (e.g. non-MP4 codec),
+            // preserve downloaded staging streams and merge without forcing an MP4 container.
+            if (
+                failure != null &&
+                !customCommandMode &&
+                job.request.mode == MediaMode.VIDEO &&
+                !isStoppedOrStale(jobId, transferEpoch) &&
+                com.mvrk.vrka.engine.isContainerMuxFailure(
+                    failure.message.orEmpty(),
+                    (failure as? DownloadExecutionException)?.outputTail?.joinToString("\n").orEmpty(),
+                )
+            ) {
+                Log.w("VRKA", "Job $jobId failed MP4 container merge; retrying with native merge container")
+                update(
+                    job.id,
+                    state = JobState.PREPARING,
+                    detail = "Saving with native container format",
+                    persist = true,
+                )
+                failure = runCatching {
+                    downloadOnce(current(jobId) ?: job, transferEpoch, mergeFormatOverride = null)
+                }.exceptionOrNull()
+                if (isStoppedOrStale(jobId, transferEpoch)) return
+            }
+
+            // Format constraint relaxation: if `prefer60Fps` (or strict format selector) rejected
+            // all available variants, retry once with standard framerate/best fallback.
+            if (
+                failure != null &&
+                !customCommandMode &&
+                job.request.prefer60Fps &&
+                !isStoppedOrStale(jobId, transferEpoch) &&
+                com.mvrk.vrka.engine.isRequestedFormatUnavailableFailure(
+                    failure.message.orEmpty(),
+                    (failure as? DownloadExecutionException)?.outputTail?.joinToString("\n").orEmpty(),
+                )
+            ) {
+                Log.w("VRKA", "Job $jobId requested 60fps format unavailable; retrying standard frame rate")
+                update(
+                    job.id,
+                    state = JobState.PREPARING,
+                    detail = "Retrying standard format",
+                    persist = true,
+                )
+                val relaxedJob = job.copy(request = job.request.copy(prefer60Fps = false))
+                failure = runCatching { downloadOnce(relaxedJob, transferEpoch) }.exceptionOrNull()
+                if (isStoppedOrStale(jobId, transferEpoch)) return
+            }
+
             // Failure classification and browser-fallback eligibility
             if (failure !is SecurityException &&
                 DownloadRequestFactory.shouldAttemptBrowserFallback(
@@ -2831,8 +2897,14 @@ class VrkaDownloadManager internal constructor(
                 } else {
                     currentStage
                 }
-                val tailOutput = (error as? DownloadExecutionException)?.outputTail?.takeLast(30)?.joinToString("\n")
-                    ?: error.message.orEmpty().take(2000)
+                val tailLines = (error as? DownloadExecutionException)?.outputTail?.takeLast(30).orEmpty()
+                val errLine = error.message?.trim().orEmpty()
+                val tailOutput = buildList {
+                    if (errLine.isNotBlank() && tailLines.none { it.contains(errLine) }) {
+                        add(errLine)
+                    }
+                    addAll(tailLines)
+                }.joinToString("\n").take(DiagnosticStore.MAX_DETAIL_LENGTH)
                 val sourceUrl = currentJob?.request?.url.orEmpty()
                 val recordedSummary = ResumeFailureFormatter.formatSummary(
                     rawMessage = cleanErrorOutput(rawErrorEvidence).ifBlank { failureMsg },
@@ -3054,6 +3126,7 @@ class VrkaDownloadManager internal constructor(
         transferEpoch: Long? = null,
         allowInfoJsonLoad: Boolean = true,
         stagingDirectoryOverride: File? = null,
+        mergeFormatOverride: String? = "mp4",
     ) {
         if (isStoppedOrStale(job.id, transferEpoch)) return
         val directory = stagingDirectoryOverride ?: stagingDirectory(job.id)
@@ -3128,6 +3201,7 @@ class VrkaDownloadManager internal constructor(
                                 cookieJarFile = jarFile,
                                 cookieJarRoot = cookieJarRoot,
                                 egressProxyUrl = egressProxy.proxyUrl,
+                                mergeFormat = mergeFormatOverride,
                             ),
                             job.id,
                         ) { progress, eta, line ->
@@ -3940,16 +4014,34 @@ class VrkaDownloadManager internal constructor(
             check(media.first) {
                 "Video mode produced no video stream; refusing to publish an audio-only file."
             }
-            if (media.third != null && media.third!! > 0) {
-                resolutionTracker.record(media.third)
+            val width = media.second
+            val height = media.third
+            val effectiveHeight = if (width != null && width > 0 && height != null && height > 0) {
+                minOf(width, height)
+            } else {
+                height
+            }
+            if (effectiveHeight != null && effectiveHeight > 0) {
+                resolutionTracker.record(effectiveHeight)
             }
             job.request.quality.height?.let { cap ->
-                check(media.third == null || media.third!! <= cap) {
-                    "Downloaded video exceeds the requested ${cap}p quality cap."
+                if (effectiveHeight != null && effectiveHeight > cap) {
+                    // Sources such as YouTube do not always provide a 120p tier or portrait
+                    // variant below the cap and fall back to the nearest available format; keep
+                    // the valid video and report its true resolution instead of discarding it.
+                    Log.w(
+                        "VRKA",
+                        "Downloaded video resolution ${effectiveHeight}p (${width ?: "?"}x${height ?: "?"}) exceeded requested ${cap}p cap because no matching lower stream was served; preserving valid output.",
+                    )
                 }
             }
         }
-        resolutionTracker.summary(job.request.isPlaylist)?.let { summary ->
+        val finalTracker = if (!job.request.isPlaylist && outputs.size == 1 && resolutionTracker.heights().size > 1) {
+            ActualResolutionTracker().apply { resolutionTracker.heights().minOrNull()?.let(::record) }
+        } else {
+            resolutionTracker
+        }
+        finalTracker.summary(job.request.isPlaylist)?.let { summary ->
             update(job.id, actualResolution = summary)
         }
     }

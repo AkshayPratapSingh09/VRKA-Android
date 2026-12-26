@@ -590,4 +590,9 @@
     <string name="search_downloads_empty_title">సరిపోయే డౌన్‌లోడ్‌లు లేవు</string>
     <string name="search_downloads_empty_desc">%1$s కు సరిపోయే డౌన్‌లోడ్‌లు లేవు</string>
     <string name="btn_clear_search">శోధనను క్లియర్ చేయండి</string>
+    <string name="history_storage_label">డౌన్‌లోడ్ నిల్వ</string>
+    <string name="history_storage_media_single">1 మీడియా అందుబాటులో ఉంది</string>
+    <string name="history_storage_media_plural">%1$d మీడియా అందుబాటులో ఉన్నాయి</string>
+    <string name="history_storage_deleted_single">1 తొలగించినది మినహాయించబడింది</string>
+    <string name="history_storage_deleted_plural">%1$d తొలగించినవి మినహాయించబడ్డాయి</string>
 </resources>

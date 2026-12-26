@@ -590,4 +590,9 @@
     <string name="search_downloads_empty_title">कोई मिलता हुआ डाउनलोड नहीं</string>
     <string name="search_downloads_empty_desc">%1$s से मेल खाने वाला कोई डाउनलोड नहीं</string>
     <string name="btn_clear_search">खोज साफ़ करें</string>
+    <string name="history_storage_label">डाउनलोड स्टोरेज</string>
+    <string name="history_storage_media_single">1 मीडिया उपलब्ध</string>
+    <string name="history_storage_media_plural">%1$d मीडिया उपलब्ध</string>
+    <string name="history_storage_deleted_single">1 हटाया गया बाहर</string>
+    <string name="history_storage_deleted_plural">%1$d हटाए गए बाहर</string>
 </resources>

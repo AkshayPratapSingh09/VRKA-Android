@@ -98,6 +98,9 @@ class MetadataRepository(
         SizeEstimateCalculator.expandPlaylistFromMetadataJson(docJson, request, maxItems)
     }
 
+    fun cachedDocumentJson(request: DownloadRequest, runtimeVersion: String): String? =
+        documentCache.get(MetadataDocumentCache.keyFor(request, runtimeVersion))?.json
+
     fun clear() {
         estimateCache.clear()
         documentCache.clear()

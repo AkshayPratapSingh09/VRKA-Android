@@ -136,6 +136,8 @@ class ComponentUpdateWorker(
                     KEY_INSTALLED_VERSION to verifiedVersion,
                 )
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             val formattedReason = ComponentFailureFormatter.format(e)
             Log.e(TAG, "ComponentUpdateWorker failed for $componentId: $formattedReason", e)

@@ -590,4 +590,9 @@ Möchten Sie parallele Downloads wirklich aktivieren?</string>
     <string name="search_downloads_empty_title">Keine passenden Downloads</string>
     <string name="search_downloads_empty_desc">Keine Downloads für %1$s gefunden</string>
     <string name="btn_clear_search">Suche löschen</string>
+    <string name="history_storage_label">Belegter Speicher</string>
+    <string name="history_storage_media_single">1 Medium verfügbar</string>
+    <string name="history_storage_media_plural">%1$d Medien verfügbar</string>
+    <string name="history_storage_deleted_single">1 gelöschte ausgeschlossen</string>
+    <string name="history_storage_deleted_plural">%1$d gelöschte ausgeschlossen</string>
 </resources>

@@ -236,6 +236,15 @@ internal interface PublicationStorageOps {
     fun fileExists(uri: Uri): Boolean
     fun getFileSize(uri: Uri): Long
     fun queryDisplayName(uri: Uri): String?
+    fun inspectMediaOutput(uri: Uri): MediaOutputProbe {
+        val present = probePresence(uri) == ProviderObjectPresence.EXISTS || fileExists(uri)
+        val name = if (present) queryDisplayName(uri) else null
+        val size = if (present) getFileSize(uri).coerceAtLeast(0L) else 0L
+        val ext = (name ?: uri.lastPathSegment)
+            ?.substringAfterLast('.', "")
+            ?.takeIf { it.isNotBlank() }
+        return MediaOutputProbe(exists = present, bytes = size, extension = ext)
+    }
     fun findPendingMediaStoreUri(pendingFilename: String): UriLookupResult
     fun readBack(uri: Uri): ProviderReadback? = null
     fun openParcelFileDescriptor(uri: Uri, mode: String = "rw"): ParcelFileDescriptor? = null
@@ -451,6 +460,69 @@ internal class DefaultPublicationStorageOps(private val context: Context) : Publ
             if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
         }
     }.getOrNull()
+
+    override fun inspectMediaOutput(uri: Uri): MediaOutputProbe {
+        if (uri.scheme.equals("file", ignoreCase = true)) {
+            val file = uri.path?.let(::File)
+            val ext = file?.extension?.takeIf { it.isNotBlank() }
+            val exists = file?.isFile == true
+            val bytes = if (exists) file!!.length().coerceAtLeast(0L) else 0L
+            return MediaOutputProbe(exists = exists, bytes = bytes, extension = ext)
+        }
+        var displayName: String? = null
+        var queriedSize = -1L
+        val cursorPresent = try {
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use false
+                val nameCol = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val sizeCol = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (nameCol >= 0 && !cursor.isNull(nameCol)) displayName = cursor.getString(nameCol)
+                if (sizeCol >= 0 && !cursor.isNull(sizeCol)) queriedSize = cursor.getLong(sizeCol)
+                true
+            }
+        } catch (_: java.io.FileNotFoundException) {
+            return MediaOutputProbe(exists = false, bytes = 0L, extension = null)
+        } catch (_: IllegalArgumentException) {
+            return MediaOutputProbe(exists = false, bytes = 0L, extension = null)
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Throwable) {
+            null
+        }
+        val ext = (displayName ?: uri.lastPathSegment)
+            ?.substringAfterLast('.', "")
+            ?.takeIf { it.isNotBlank() }
+        if (cursorPresent == false) {
+            return MediaOutputProbe(exists = false, bytes = 0L, extension = ext)
+        }
+        // Verify backing descriptor so externally unlinked files before MediaStore refresh are excluded.
+        val descriptorState: Long? = try {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                pfd.statSize.coerceAtLeast(0L)
+            }
+        } catch (_: java.io.FileNotFoundException) {
+            return MediaOutputProbe(exists = false, bytes = 0L, extension = ext)
+        } catch (_: IllegalArgumentException) {
+            return MediaOutputProbe(exists = false, bytes = 0L, extension = ext)
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Throwable) {
+            null
+        }
+        val exists = cursorPresent == true || descriptorState != null
+        val bytes = when {
+            queriedSize > 0L -> queriedSize
+            descriptorState != null && descriptorState > 0L -> descriptorState
+            else -> 0L
+        }
+        return MediaOutputProbe(exists = exists, bytes = bytes, extension = ext)
+    }
 
     override fun readBack(uri: Uri): ProviderReadback? = runCatching {
         val input = context.contentResolver.openInputStream(uri) ?: return null
@@ -887,6 +959,10 @@ internal class OutputPublisher(
     fun fileExists(uriText: String): Boolean = ops.fileExists(Uri.parse(uriText))
 
     fun getFileSize(uriText: String): Long = ops.getFileSize(Uri.parse(uriText))
+
+    fun inspectMediaOutput(uriText: String): MediaOutputProbe =
+        runCatching { ops.inspectMediaOutput(Uri.parse(uriText)) }
+            .getOrDefault(MediaOutputProbe(exists = false, bytes = 0L, extension = null))
 
     fun findPendingMediaStoreUri(pendingFilename: String): UriLookupResult = try {
         ops.findPendingMediaStoreUri(pendingFilename)

@@ -219,23 +219,105 @@ object ShareFormatExtractor {
         return trimmed.take(80)
     }
 
+    private data class RawStreamDescriptor(
+        val vcodec: String?,
+        val acodec: String?,
+        val width: Int,
+        val height: Int,
+        val fps: Int,
+        val abr: Int,
+        val fileSize: Long,
+        val fileSizeApproximate: Long,
+    )
+
+    internal fun effectiveVideoHeight(width: Int, height: Int): Int =
+        if (width > 0 && height > 0) minOf(width, height) else height
+
     fun parseVideoInfo(url: String, info: VideoInfo): ProbedMediaDetails {
+        val streams = info.formats.orEmpty().map { f ->
+            RawStreamDescriptor(
+                vcodec = f.vcodec,
+                acodec = f.acodec,
+                width = f.width,
+                height = f.height,
+                fps = f.fps,
+                abr = f.abr,
+                fileSize = f.fileSize,
+                fileSizeApproximate = f.fileSizeApproximate,
+            )
+        }
+        return buildProbedMediaDetails(
+            url = url,
+            rawTitle = info.title,
+            rawUploader = info.uploader,
+            rawUploaderId = info.uploaderId,
+            rawDuration = info.duration.takeIf { it > 0 },
+            rawThumbnail = info.thumbnail,
+            streams = streams,
+        )
+    }
+
+    fun parseMetadataJson(url: String, jsonText: String): ProbedMediaDetails? {
+        val start = jsonText.indexOf('{')
+        val end = jsonText.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        val json = runCatching { org.json.JSONObject(jsonText.substring(start, end + 1)) }.getOrNull() ?: return null
+        val formatsArray = json.optJSONArray("formats")
+        val streams = buildList {
+            if (formatsArray != null) {
+                for (i in 0 until formatsArray.length()) {
+                    val obj = formatsArray.optJSONObject(i) ?: continue
+                    add(
+                        RawStreamDescriptor(
+                            vcodec = obj.optString("vcodec").takeIf { it.isNotBlank() },
+                            acodec = obj.optString("acodec").takeIf { it.isNotBlank() },
+                            width = obj.optInt("width", 0),
+                            height = obj.optInt("height", 0),
+                            fps = kotlin.math.round(obj.optDouble("fps", 0.0)).toInt().coerceAtLeast(0),
+                            abr = kotlin.math.round(obj.optDouble("abr", 0.0)).toInt().coerceAtLeast(0),
+                            fileSize = obj.optLong("filesize", 0L).coerceAtLeast(0L),
+                            fileSizeApproximate = obj.optLong("filesize_approx", 0L).coerceAtLeast(0L),
+                        ),
+                    )
+                }
+            }
+        }
+        val durationSec = json.optDouble("duration", Double.NaN).takeIf { it.isFinite() && it > 0.0 }?.toInt()
+        val thumb = json.optString("thumbnail").takeIf { it.isNotBlank() }
+        return buildProbedMediaDetails(
+            url = url,
+            rawTitle = json.optString("title").ifBlank { json.optString("fulltitle") },
+            rawUploader = json.optString("channel").ifBlank { json.optString("uploader") },
+            rawUploaderId = json.optString("uploader_id"),
+            rawDuration = durationSec,
+            rawThumbnail = thumb,
+            streams = streams,
+        )
+    }
+
+    private fun buildProbedMediaDetails(
+        url: String,
+        rawTitle: String?,
+        rawUploader: String?,
+        rawUploaderId: String?,
+        rawDuration: Int?,
+        rawThumbnail: String?,
+        streams: List<RawStreamDescriptor>,
+    ): ProbedMediaDetails {
         val host = runCatching { URI(url).host?.removePrefix("www.") }.getOrNull()
-        val title = info.title?.take(200)?.ifBlank { null }
+        val title = rawTitle?.take(200)?.ifBlank { null }
             ?: host
             ?: "Media Download"
-        val author = cleanAuthor(info.uploader)
-            ?: cleanAuthor(info.uploaderId)
+        val author = cleanAuthor(rawUploader)
+            ?: cleanAuthor(rawUploaderId)
             ?: host
-        val duration = info.duration.takeIf { it > 0 }
+        val duration = rawDuration?.takeIf { it > 0 }
         val durationText = formatDuration(duration)
-        val thumbnail = info.thumbnail
 
-        val formats = info.formats.orEmpty()
-        val videoStreams = formats.filter {
+        val videoStreams = streams.filter {
             (it.vcodec != null && it.vcodec != "none") || (it.height > 0)
         }
-        val audioStreams = formats.filter {
+        val audioStreams = streams.filter {
             (it.acodec != null && it.acodec != "none") && (it.vcodec == null || it.vcodec == "none")
         }
 
@@ -244,7 +326,7 @@ object ShareFormatExtractor {
             it.fileSize.takeIf { s -> s > 0 } ?: it.fileSizeApproximate.takeIf { s -> s > 0 }
         } ?: 0L
 
-        val availableHeights = videoStreams.map { it.height }.filter { it > 0 }.toSet()
+        val availableHeights = videoStreams.map { effectiveVideoHeight(it.width, it.height) }.filter { it > 0 }.toSet()
 
         val videoOptions = mutableListOf<ProbedFormatOption>()
 
@@ -261,7 +343,7 @@ object ShareFormatExtractor {
         )
 
         for ((quality, label, range) in tiers) {
-            val matchingStreams = videoStreams.filter { it.height in range }
+            val matchingStreams = videoStreams.filter { effectiveVideoHeight(it.width, it.height) in range }
             if (matchingStreams.isNotEmpty() || (availableHeights.isEmpty() && quality.height in listOf(1080, 720, 480, 360, 240, 144, 120))) {
                 val bestStream = matchingStreams.maxByOrNull { it.fps }
                 val vSize = bestStream?.let {
@@ -359,7 +441,7 @@ object ShareFormatExtractor {
             author = author,
             durationSeconds = duration,
             durationText = durationText,
-            thumbnailUrl = thumbnail,
+            thumbnailUrl = rawThumbnail,
             videoOptions = videoOptions,
             audioOptions = audioOptions,
             isFallback = false,
@@ -372,21 +454,25 @@ object ShareFormatExtractor {
         onProgress: (elapsedSec: Int, stage: String) -> Unit = { _, _ -> },
     ): Result<ProbedMediaDetails> = withContext(Dispatchers.IO) {
         runCatching {
+            NetworkTargetPolicy.validateAndResolve(rawUrl = url, allowLoopback = false)
             try {
                 YoutubeDL.getInstance().init(context)
                 DownloadRequestFactory.initNativeLibraryDir(context.applicationInfo.nativeLibraryDir)
+                DownloadRequestFactory.initCacheDir(
+                    CacheDirectoryPolicy.resolvePersistentYtDlpCacheDir(context).absolutePath,
+                )
             } catch (t: Throwable) {
                 Log.w(TAG, "YoutubeDL init note: ${t.message}")
             }
 
             val request = YoutubeDLRequest(url).apply {
+                addOption("--ignore-config")
+                addOption("--no-update")
                 addOption("--no-warnings")
                 addOption("--legacy-server-connect")
+                addOption("--socket-timeout", "12")
                 addOption("--no-playlist")
-                DownloadRequestFactory.getQuickJsPath()?.let { qjs ->
-                    addOption("--js-runtimes", "quickjs:$qjs")
-                }
-                addOption("--remote-components", "ejs:github")
+                DownloadRequestFactory.applyCacheDir(this)
             }
 
             var elapsed = 0

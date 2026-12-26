@@ -590,4 +590,9 @@
     <string name="search_downloads_empty_title">பொருந்தும் பதிவிறக்கங்கள் இல்லை</string>
     <string name="search_downloads_empty_desc">%1$s உடன் பொருந்தும் பதிவிறக்கங்கள் இல்லை</string>
     <string name="btn_clear_search">தேடலை அழி</string>
+    <string name="history_storage_label">பதிவிறக்கிய சேமிப்பகம்</string>
+    <string name="history_storage_media_single">1 மீடியா உள்ளது</string>
+    <string name="history_storage_media_plural">%1$d மீடியாக்கள் உள்ளன</string>
+    <string name="history_storage_deleted_single">1 நீக்கப்பட்டது விலக்கப்பட்டது</string>
+    <string name="history_storage_deleted_plural">%1$d நீக்கப்பட்டவை விலக்கப்பட்டன</string>
 </resources>

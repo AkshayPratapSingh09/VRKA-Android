@@ -213,25 +213,8 @@ fun ShareFormatPickerSheet(
                         onTabChange = { selectedTab = it },
                         onSelectOption = { option ->
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            val request = when (option.mode) {
-                                MediaMode.VIDEO -> DownloadRequest(
-                                    url = url,
-                                    mode = MediaMode.VIDEO,
-                                    quality = option.quality,
-                                    embedMetadata = true,
-                                    embedThumbnail = true,
-                                )
-                                MediaMode.AUDIO -> DownloadRequest(
-                                    url = url,
-                                    mode = MediaMode.AUDIO,
-                                    audioFormat = option.audioFormat,
-                                    mp3Bitrate = option.mp3Bitrate,
-                                    embedMetadata = true,
-                                    embedThumbnail = true,
-                                )
-                            }
                             onEnqueue(
-                                request,
+                                buildPickerDownloadRequest(url, option),
                                 state.details.title,
                                 state.details.author.orEmpty(),
                                 state.details.thumbnailUrl,
@@ -271,25 +254,8 @@ fun ShareFormatPickerSheet(
                             onTabChange = { selectedTab = it },
                             onSelectOption = { option ->
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                val request = when (option.mode) {
-                                    MediaMode.VIDEO -> DownloadRequest(
-                                        url = url,
-                                        mode = MediaMode.VIDEO,
-                                        quality = option.quality,
-                                        embedMetadata = true,
-                                        embedThumbnail = true,
-                                    )
-                                    MediaMode.AUDIO -> DownloadRequest(
-                                        url = url,
-                                        mode = MediaMode.AUDIO,
-                                        audioFormat = option.audioFormat,
-                                        mp3Bitrate = option.mp3Bitrate,
-                                        embedMetadata = true,
-                                        embedThumbnail = true,
-                                    )
-                                }
                                 onEnqueue(
-                                    request,
+                                    buildPickerDownloadRequest(url, option),
                                     state.details.title,
                                     state.details.author.orEmpty(),
                                     state.details.thumbnailUrl,
@@ -696,4 +662,26 @@ private fun ModeTabItem(
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
         )
     }
+}
+
+private fun buildPickerDownloadRequest(
+    url: String,
+    option: ProbedFormatOption,
+): DownloadRequest = when (option.mode) {
+    MediaMode.VIDEO -> DownloadRequest(
+        url = url,
+        mode = MediaMode.VIDEO,
+        quality = option.quality,
+        prefer60Fps = (option.fps ?: 0) >= 60,
+        embedMetadata = true,
+        embedThumbnail = true,
+    )
+    MediaMode.AUDIO -> DownloadRequest(
+        url = url,
+        mode = MediaMode.AUDIO,
+        audioFormat = option.audioFormat,
+        mp3Bitrate = option.mp3Bitrate,
+        embedMetadata = true,
+        embedThumbnail = option.audioFormat != AudioFormat.WAV,
+    )
 }
