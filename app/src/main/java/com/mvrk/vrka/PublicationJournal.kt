@@ -198,11 +198,12 @@ internal class PublicationJournal(
 
     override fun recordBatchIntents(batch: List<PublicationEntry>): Unit = synchronized(lock) {
         val entries = loadEntries().toMutableList()
+        val now = System.currentTimeMillis()
         val updatedBatch = batch.map { entry ->
             entry.copy(
                 publicationPhase = PublicationPhase.INTENT,
                 status = PublicationTransactionStatus.PENDING,
-                updatedAt = System.currentTimeMillis(),
+                updatedAt = monotonicUpdatedAt(entry, now),
             )
         }
         for (item in updatedBatch) {
@@ -218,7 +219,7 @@ internal class PublicationJournal(
                 providerUri = providerUri,
                 publicationPhase = PublicationPhase.CREATED,
                 status = PublicationTransactionStatus.IN_PROGRESS,
-                updatedAt = System.currentTimeMillis(),
+                updatedAt = monotonicUpdatedAt(it),
             )
         }
     }
@@ -227,7 +228,7 @@ internal class PublicationJournal(
         mutateEntry(transactionId) {
             it.copy(
                 providerUri = providerUri,
-                updatedAt = System.currentTimeMillis(),
+                updatedAt = monotonicUpdatedAt(it),
             )
         }
     }
@@ -238,7 +239,7 @@ internal class PublicationJournal(
                 copiedBytes = copiedBytes,
                 publicationPhase = PublicationPhase.COPIED,
                 status = PublicationTransactionStatus.IN_PROGRESS,
-                updatedAt = System.currentTimeMillis(),
+                updatedAt = monotonicUpdatedAt(it),
             )
         }
     }
@@ -247,7 +248,7 @@ internal class PublicationJournal(
         mutateEntry(transactionId) {
             it.copy(
                 publicationPhase = PublicationPhase.COPIED,
-                updatedAt = System.currentTimeMillis(),
+                updatedAt = monotonicUpdatedAt(it),
             )
         }
     }
@@ -266,7 +267,7 @@ internal class PublicationJournal(
                 } else {
                     PublicationPhase.COPIED
                 },
-                updatedAt = System.currentTimeMillis(),
+                updatedAt = monotonicUpdatedAt(it),
             )
         }
     }
@@ -276,7 +277,7 @@ internal class PublicationJournal(
         mutateEntry(transactionId) {
             it.copy(
                 intendedFilename = intendedFilename,
-                updatedAt = System.currentTimeMillis(),
+                updatedAt = monotonicUpdatedAt(it),
             )
         }
     }
@@ -287,7 +288,7 @@ internal class PublicationJournal(
                 publicationPhase = PublicationPhase.FINALIZED,
                 status = PublicationTransactionStatus.COMPLETED,
                 providerUri = newUri ?: it.providerUri,
-                updatedAt = System.currentTimeMillis(),
+                updatedAt = monotonicUpdatedAt(it),
             )
         }
     }
@@ -301,7 +302,7 @@ internal class PublicationJournal(
             it.copy(
                 publicationPhase = PublicationPhase.FINALIZED,
                 status = PublicationTransactionStatus.COMPLETED,
-                updatedAt = System.currentTimeMillis(),
+                updatedAt = monotonicUpdatedAt(it),
             )
         }
     }
@@ -310,7 +311,7 @@ internal class PublicationJournal(
         mutateEntry(transactionId) {
             it.copy(
                 status = PublicationTransactionStatus.INTERRUPTED,
-                updatedAt = System.currentTimeMillis(),
+                updatedAt = monotonicUpdatedAt(it),
             )
         }
     }
@@ -320,12 +321,12 @@ internal class PublicationJournal(
             // A failed cleanup must stay cleanup-pending: retiring it as FAILED would let a
             // broad reconciliation pass drop the retry obligation.
             if (it.status == PublicationTransactionStatus.CLEANUP_PENDING) {
-                it.copy(errorMessage = error, updatedAt = System.currentTimeMillis())
+                it.copy(errorMessage = error, updatedAt = monotonicUpdatedAt(it))
             } else {
                 it.copy(
                     status = PublicationTransactionStatus.FAILED,
                     errorMessage = error,
-                    updatedAt = System.currentTimeMillis(),
+                    updatedAt = monotonicUpdatedAt(it),
                 )
             }
         }
@@ -337,7 +338,7 @@ internal class PublicationJournal(
                 publicationPhase = PublicationPhase.CLEANUP_PENDING,
                 status = PublicationTransactionStatus.CLEANUP_PENDING,
                 errorMessage = error ?: it.errorMessage,
-                updatedAt = System.currentTimeMillis(),
+                updatedAt = monotonicUpdatedAt(it),
             )
         }
     }
@@ -348,7 +349,7 @@ internal class PublicationJournal(
                 publicationPhase = PublicationPhase.ABORTED,
                 status = PublicationTransactionStatus.INTERRUPTED,
                 providerUri = null,
-                updatedAt = System.currentTimeMillis(),
+                updatedAt = monotonicUpdatedAt(it),
             )
         }
     }
@@ -362,13 +363,14 @@ internal class PublicationJournal(
         if (transactionIds.isEmpty()) return
         val targets = transactionIds.toSet()
         val entries = loadEntries().toMutableList()
+        val now = System.currentTimeMillis()
         var changed = false
         for (i in entries.indices) {
             if (entries[i].transactionId !in targets) continue
             if (entries[i].status == PublicationTransactionStatus.CLEANUP_PENDING) continue
             entries[i] = entries[i].copy(
                 status = PublicationTransactionStatus.RECONCILED,
-                updatedAt = System.currentTimeMillis(),
+                updatedAt = monotonicUpdatedAt(entries[i], now),
             )
             changed = true
         }
@@ -490,6 +492,11 @@ internal class PublicationJournal(
     private fun loadEntries(): List<PublicationEntry> {
         return loadWithStatus().entries
     }
+
+    private fun monotonicUpdatedAt(
+        entry: PublicationEntry,
+        now: Long = System.currentTimeMillis(),
+    ): Long = maxOf(now, entry.createdAt, entry.updatedAt)
 
     private fun mutateEntry(transactionId: String, transform: (PublicationEntry) -> PublicationEntry) {
         val entries = loadEntries().toMutableList()
