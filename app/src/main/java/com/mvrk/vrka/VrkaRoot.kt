@@ -112,6 +112,7 @@ fun VrkaRoot(
     val storageStatus by manager.storageStatus.collectAsStateWithLifecycle()
     var queueSearchQuery by rememberSaveable { mutableStateOf("") }
     var historySearchQuery by rememberSaveable { mutableStateOf("") }
+    var historyMediaFilter by rememberSaveable { mutableStateOf(HistoryMediaFilter.ALL) }
     var debouncedHistoryQuery by remember { mutableStateOf("") }
     var historyStorageSummary by remember { mutableStateOf<HistoryStorageSummary?>(null) }
     var historyResumeTick by remember { mutableStateOf(0) }
@@ -134,28 +135,28 @@ fun VrkaRoot(
             debouncedHistoryQuery = trimmed
         }
     }
-    val historyPager = remember(manager, debouncedHistoryQuery) {
-        manager.historyPager(debouncedHistoryQuery)
+    val historyPager = remember(manager, debouncedHistoryQuery, historyMediaFilter) {
+        manager.historyPager(debouncedHistoryQuery, historyMediaFilter)
     }
     val historyFlow = remember(historyPager) { historyPager?.flow }
     val pagedHistory = if (historyFlow != null) historyFlow.collectAsLazyPagingItems() else null
     val historyCount = remember(jobs) { jobs.count { it.state.isTerminal } }
     var historyTotal by remember { mutableStateOf(historyCount) }
     var unfilteredHistoryTotal by remember { mutableStateOf(historyCount) }
-    LaunchedEffect(pagedHistory?.itemCount, jobs, debouncedHistoryQuery) {
+    LaunchedEffect(pagedHistory?.itemCount, jobs, debouncedHistoryQuery, historyMediaFilter) {
         if (pagedHistory != null) {
             unfilteredHistoryTotal = manager.terminalJobCount("")
-            historyTotal = if (debouncedHistoryQuery.isBlank()) {
+            historyTotal = if (debouncedHistoryQuery.isBlank() && historyMediaFilter == HistoryMediaFilter.ALL) {
                 unfilteredHistoryTotal
             } else {
-                manager.terminalJobCount(debouncedHistoryQuery)
+                manager.terminalJobCount(debouncedHistoryQuery, historyMediaFilter)
             }
         } else {
             unfilteredHistoryTotal = historyCount
-            historyTotal = if (debouncedHistoryQuery.isBlank()) {
+            historyTotal = if (debouncedHistoryQuery.isBlank() && historyMediaFilter == HistoryMediaFilter.ALL) {
                 historyCount
             } else {
-                jobs.count { it.state.isTerminal && DownloadJobSearch.matches(it, debouncedHistoryQuery) }
+                jobs.count { it.state.isTerminal && DownloadJobSearch.matches(it, debouncedHistoryQuery, historyMediaFilter) }
             }
         }
     }
@@ -587,11 +588,13 @@ fun VrkaRoot(
                                         .statusBarsPadding(),
                                     pagedJobs = pagedHistory,
                                     totalJobCount = historyTotal,
-                                    onLoadAllIds = { manager.allTerminalJobIds(debouncedHistoryQuery) },
+                                    onLoadAllIds = { manager.allTerminalJobIds(debouncedHistoryQuery, historyMediaFilter) },
                                     searchQuery = historySearchQuery,
                                     onSearchQueryChange = { historySearchQuery = it },
                                     searchPlaceholder = stringResource(R.string.search_history_hint),
-                                    hasUnfilteredJobs = unfilteredHistoryTotal > 0 || historySearchQuery.isNotBlank(),
+                                    mediaFilter = historyMediaFilter,
+                                    onMediaFilterChange = { historyMediaFilter = it },
+                                    hasUnfilteredJobs = unfilteredHistoryTotal > 0 || historySearchQuery.isNotBlank() || historyMediaFilter != HistoryMediaFilter.ALL,
                                     historyStorageSummary = historyStorageSummary,
                                     onCancel = manager::cancel,
                                     onRetry = { id -> scope.launch { manager.retry(id) } },
@@ -666,6 +669,7 @@ fun VrkaRoot(
                                     onPlayMedia = { job, uri ->
                                         scope.launch {
                                             val allDone = manager.allDoneJobsForPlayback()
+                                                .filter { DownloadJobSearch.matchesFilter(it, historyMediaFilter) }
                                             val played = withContext(Dispatchers.IO) {
                                                 playbackHost.playFromHistory(
                                                     jobs = allDone,

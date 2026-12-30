@@ -65,6 +65,45 @@ interface JobDao {
     )
     fun searchTerminalIds(escapedQuery: String): List<String>
 
+    @Query(
+        "SELECT * FROM jobs WHERE state IN $TERMINAL_STATES " +
+            "AND (:modeFilter = '' OR (:modeFilter = 'AUDIO' AND request_json LIKE '%\"mode\":\"AUDIO\"%') OR (:modeFilter = 'VIDEO' AND request_json NOT LIKE '%\"mode\":\"AUDIO\"%')) " +
+            "AND (:escapedQuery = '' OR (" +
+            "title LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "request_json LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "COALESCE(actual_resolution, '') LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "detail LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "error LIKE '%' || :escapedQuery || '%' ESCAPE '\\'" +
+            ")) ORDER BY updated_at DESC",
+    )
+    fun filteredHistoryPagingSource(escapedQuery: String, modeFilter: String): PagingSource<Int, JobEntity>
+
+    @Query(
+        "SELECT COUNT(*) FROM jobs WHERE state IN $TERMINAL_STATES " +
+            "AND (:modeFilter = '' OR (:modeFilter = 'AUDIO' AND request_json LIKE '%\"mode\":\"AUDIO\"%') OR (:modeFilter = 'VIDEO' AND request_json NOT LIKE '%\"mode\":\"AUDIO\"%')) " +
+            "AND (:escapedQuery = '' OR (" +
+            "title LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "request_json LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "COALESCE(actual_resolution, '') LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "detail LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "error LIKE '%' || :escapedQuery || '%' ESCAPE '\\'" +
+            "))",
+    )
+    fun filteredTerminalCount(escapedQuery: String, modeFilter: String): Int
+
+    @Query(
+        "SELECT id FROM jobs WHERE state IN $TERMINAL_STATES " +
+            "AND (:modeFilter = '' OR (:modeFilter = 'AUDIO' AND request_json LIKE '%\"mode\":\"AUDIO\"%') OR (:modeFilter = 'VIDEO' AND request_json NOT LIKE '%\"mode\":\"AUDIO\"%')) " +
+            "AND (:escapedQuery = '' OR (" +
+            "title LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "request_json LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "COALESCE(actual_resolution, '') LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "detail LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR " +
+            "error LIKE '%' || :escapedQuery || '%' ESCAPE '\\'" +
+            "))",
+    )
+    fun filteredTerminalIds(escapedQuery: String, modeFilter: String): List<String>
+
     @Query("SELECT COUNT(*) FROM jobs WHERE state NOT IN $TERMINAL_STATES")
     fun activeCount(): Int
 

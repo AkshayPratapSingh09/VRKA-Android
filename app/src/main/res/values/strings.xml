@@ -679,4 +679,10 @@ Are you sure you want to enable concurrent downloads?</string>
     <string name="player_rotation_landscape">Landscape</string>
     <string name="player_rotation_portrait">Portrait</string>
     <string name="player_rotation_short">Rotate</string>
+    <string name="cd_filter_video">Filter videos</string>
+    <string name="cd_filter_audio">Filter audio</string>
+    <string name="history_filter_empty_title">No matching media</string>
+    <string name="history_filter_empty_video_desc">No downloaded videos match your filter.</string>
+    <string name="history_filter_empty_audio_desc">No downloaded audio tracks match your filter.</string>
+    <string name="btn_clear_filter">Show all media</string>
 </resources>

@@ -4,6 +4,7 @@ import androidx.paging.PagingSource
 import androidx.paging.PagingState
 import androidx.room.withTransaction
 import com.mvrk.vrka.DownloadJob
+import com.mvrk.vrka.HistoryMediaFilter
 import com.mvrk.vrka.JobState
 import com.mvrk.vrka.JobStoreLoadResult
 import com.mvrk.vrka.JobStoreLoadState
@@ -88,30 +89,42 @@ internal class RoomStorageRepository(
     }
 
     suspend fun activeCount(): Int = withContext(Dispatchers.IO) { database.jobDao().activeCount() }
-    suspend fun terminalCount(query: String = ""): Int = withContext(Dispatchers.IO) {
+    suspend fun terminalCount(
+        query: String = "",
+        mediaFilter: HistoryMediaFilter = HistoryMediaFilter.ALL,
+    ): Int = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
-        if (trimmed.isEmpty()) {
-            database.jobDao().terminalCount()
-        } else {
-            database.jobDao().searchTerminalCount(escapeSqlLike(trimmed))
+        when {
+            mediaFilter != HistoryMediaFilter.ALL ->
+                database.jobDao().filteredTerminalCount(escapeSqlLike(trimmed), mediaFilter.name)
+            trimmed.isEmpty() -> database.jobDao().terminalCount()
+            else -> database.jobDao().searchTerminalCount(escapeSqlLike(trimmed))
         }
     }
 
-    suspend fun terminalJobIds(query: String = ""): List<String> = withContext(Dispatchers.IO) {
+    suspend fun terminalJobIds(
+        query: String = "",
+        mediaFilter: HistoryMediaFilter = HistoryMediaFilter.ALL,
+    ): List<String> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
-        if (trimmed.isEmpty()) {
-            database.jobDao().terminalIds()
-        } else {
-            database.jobDao().searchTerminalIds(escapeSqlLike(trimmed))
+        when {
+            mediaFilter != HistoryMediaFilter.ALL ->
+                database.jobDao().filteredTerminalIds(escapeSqlLike(trimmed), mediaFilter.name)
+            trimmed.isEmpty() -> database.jobDao().terminalIds()
+            else -> database.jobDao().searchTerminalIds(escapeSqlLike(trimmed))
         }
     }
 
-    fun historyPagingSource(query: String = ""): PagingSource<Int, DownloadJob> {
+    fun historyPagingSource(
+        query: String = "",
+        mediaFilter: HistoryMediaFilter = HistoryMediaFilter.ALL,
+    ): PagingSource<Int, DownloadJob> {
         val trimmed = query.trim()
-        val source = if (trimmed.isEmpty()) {
-            database.jobDao().historyPagingSource()
-        } else {
-            database.jobDao().searchHistoryPagingSource(escapeSqlLike(trimmed))
+        val source = when {
+            mediaFilter != HistoryMediaFilter.ALL ->
+                database.jobDao().filteredHistoryPagingSource(escapeSqlLike(trimmed), mediaFilter.name)
+            trimmed.isEmpty() -> database.jobDao().historyPagingSource()
+            else -> database.jobDao().searchHistoryPagingSource(escapeSqlLike(trimmed))
         }
         return MappingPagingSource(this, source)
     }

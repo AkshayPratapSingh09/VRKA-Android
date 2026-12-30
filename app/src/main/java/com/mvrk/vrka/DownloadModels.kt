@@ -303,8 +303,25 @@ object PlaylistRouting {
     }
 }
 
+enum class HistoryMediaFilter {
+    ALL,
+    VIDEO,
+    AUDIO,
+}
+
 object DownloadJobSearch {
-    fun matches(job: DownloadJob, query: String): Boolean {
+    fun matchesFilter(job: DownloadJob, filter: HistoryMediaFilter): Boolean = when (filter) {
+        HistoryMediaFilter.ALL -> true
+        HistoryMediaFilter.VIDEO -> job.request.mode == MediaMode.VIDEO
+        HistoryMediaFilter.AUDIO -> job.request.mode == MediaMode.AUDIO
+    }
+
+    fun matches(
+        job: DownloadJob,
+        query: String,
+        filter: HistoryMediaFilter = HistoryMediaFilter.ALL,
+    ): Boolean {
+        if (!matchesFilter(job, filter)) return false
         val normalized = query.trim()
         if (normalized.isEmpty()) return true
         val terms = normalized.split(Regex("""\s+""")).filter { it.isNotEmpty() }

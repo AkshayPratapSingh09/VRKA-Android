@@ -189,6 +189,8 @@ class ThumbnailStoreAndSearchTest {
         )
 
         assertTrue(DownloadJobSearch.matches(job, ""))
+        assertTrue(DownloadJobSearch.matches(job, "", HistoryMediaFilter.VIDEO))
+        assertFalse(DownloadJobSearch.matches(job, "", HistoryMediaFilter.AUDIO))
         assertTrue(DownloadJobSearch.matches(job, "synthwave"))
         assertTrue(DownloadJobSearch.matches(job, "SynthChannel"))
         assertTrue(DownloadJobSearch.matches(job, "1080p60"))
@@ -227,6 +229,19 @@ class ThumbnailStoreAndSearchTest {
         assertTrue(saveResult.success)
 
         assertEquals(2, repository.terminalCount(""))
+        assertEquals(1, repository.terminalCount("", HistoryMediaFilter.VIDEO))
+        assertEquals(1, repository.terminalCount("", HistoryMediaFilter.AUDIO))
+        assertEquals(listOf(job1.id), repository.terminalJobIds("", HistoryMediaFilter.VIDEO))
+        assertEquals(listOf(job2.id), repository.terminalJobIds("", HistoryMediaFilter.AUDIO))
+        val videoPage = repository.historyPagingSource("", HistoryMediaFilter.VIDEO).load(
+            PagingSource.LoadParams.Refresh(key = null, loadSize = 20, placeholdersEnabled = false),
+        ) as PagingSource.LoadResult.Page
+        assertEquals(listOf(job1.id), videoPage.data.map { it.id })
+        val audioPage = repository.historyPagingSource("", HistoryMediaFilter.AUDIO).load(
+            PagingSource.LoadParams.Refresh(key = null, loadSize = 20, placeholdersEnabled = false),
+        ) as PagingSource.LoadResult.Page
+        assertEquals(listOf(job2.id), audioPage.data.map { it.id })
+
         assertEquals(1, repository.terminalCount("100%"))
         assertEquals(1, repository.terminalCount("Kotlin_Coroutines"))
         assertEquals(listOf(job1.id), repository.terminalJobIds("Android Devs"))

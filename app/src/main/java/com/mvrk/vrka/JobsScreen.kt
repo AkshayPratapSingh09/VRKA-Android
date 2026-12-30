@@ -113,15 +113,22 @@ internal fun JobsScreen(
     searchQuery: String = "",
     onSearchQueryChange: ((String) -> Unit)? = null,
     searchPlaceholder: String = "",
+    mediaFilter: HistoryMediaFilter = HistoryMediaFilter.ALL,
+    onMediaFilterChange: ((HistoryMediaFilter) -> Unit)? = null,
     hasUnfilteredJobs: Boolean = (if (pagedJobs != null) totalJobCount else jobs.size) > 0 || searchQuery.isNotBlank(),
     historyStorageSummary: HistoryStorageSummary? = null,
 ) {
     val context = LocalContext.current
     val isHistory = onClear != null || onClearAll != null
     val scope = rememberCoroutineScope()
-    val filteredJobs = remember(jobs, searchQuery, pagedJobs) {
-        if (pagedJobs != null || searchQuery.isBlank()) jobs
-        else jobs.filter { DownloadJobSearch.matches(it, searchQuery) }
+    val filteredJobs = remember(jobs, searchQuery, mediaFilter, pagedJobs) {
+        if (pagedJobs != null) {
+            jobs
+        } else if (searchQuery.isBlank() && mediaFilter == HistoryMediaFilter.ALL) {
+            jobs
+        } else {
+            jobs.filter { DownloadJobSearch.matches(it, searchQuery, mediaFilter) }
+        }
     }
     val displayCount = if (pagedJobs != null) totalJobCount else filteredJobs.size
     var pendingFolderJobId by remember { mutableStateOf<String?>(null) }
@@ -225,20 +232,28 @@ internal fun JobsScreen(
                     fontWeight = FontWeight.Bold,
                     color = VrkaTokens.TextPrimary,
                 )
-                if (isHistory && displayCount > 0) {
+                if (isHistory && (displayCount > 0 || hasUnfilteredJobs || mediaFilter != HistoryMediaFilter.ALL)) {
                     val missingCount = historyStorageSummary?.missingMediaCount ?: 0
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        VrkaTextButton(
-                            text = stringResource(R.string.btn_select),
-                            onClick = {
-                                isSelectionMode = true
-                                selectedJobIds = emptySet()
-                            },
-                            color = VrkaTokens.AccentLight,
-                        )
+                        if (onMediaFilterChange != null) {
+                            HistoryMediaFilterPill(
+                                selected = mediaFilter,
+                                onSelect = onMediaFilterChange,
+                            )
+                        }
+                        if (displayCount > 0) {
+                            VrkaTextButton(
+                                text = stringResource(R.string.btn_select),
+                                onClick = {
+                                    isSelectionMode = true
+                                    selectedJobIds = emptySet()
+                                },
+                                color = VrkaTokens.AccentLight,
+                            )
+                        }
                         Box {
                             val triggerShape = RoundedCornerShape(10.dp)
                             Box(
@@ -413,7 +428,7 @@ internal fun JobsScreen(
             }
         }
 
-        if (displayCount == 0 && searchQuery.isNotBlank()) {
+        if (displayCount == 0 && (searchQuery.isNotBlank() || mediaFilter != HistoryMediaFilter.ALL)) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -427,30 +442,57 @@ internal fun JobsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_search),
+                        painter = painterResource(
+                            when (mediaFilter) {
+                                HistoryMediaFilter.VIDEO -> R.drawable.ic_videocam
+                                HistoryMediaFilter.AUDIO -> R.drawable.ic_headphones
+                                HistoryMediaFilter.ALL -> R.drawable.ic_search
+                            },
+                        ),
                         contentDescription = null,
                         tint = VrkaTokens.TextTertiary,
                         modifier = Modifier.size(36.dp),
                     )
                     Text(
-                        text = stringResource(R.string.search_downloads_empty_title),
+                        text = if (searchQuery.isNotBlank()) {
+                            stringResource(R.string.search_downloads_empty_title)
+                        } else {
+                            stringResource(R.string.history_filter_empty_title)
+                        },
                         style = MaterialTheme.typography.titleMedium.copy(fontFamily = VrkaMonoFamily),
                         fontWeight = FontWeight.Bold,
                         color = VrkaTokens.TextPrimary,
                     )
                     Text(
-                        text = stringResource(R.string.search_downloads_empty_desc, searchQuery.trim()),
+                        text = when {
+                            searchQuery.isNotBlank() ->
+                                stringResource(R.string.search_downloads_empty_desc, searchQuery.trim())
+                            mediaFilter == HistoryMediaFilter.VIDEO ->
+                                stringResource(R.string.history_filter_empty_video_desc)
+                            else ->
+                                stringResource(R.string.history_filter_empty_audio_desc)
+                        },
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = VrkaMonoFamily),
                         color = VrkaTokens.TextSecondary,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
-                    if (onSearchQueryChange != null) {
-                        VrkaOutlinedButton(
-                            text = stringResource(R.string.btn_clear_search),
-                            onClick = { onSearchQueryChange("") },
-                            height = 34.dp,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (searchQuery.isNotBlank() && onSearchQueryChange != null) {
+                            VrkaOutlinedButton(
+                                text = stringResource(R.string.btn_clear_search),
+                                onClick = { onSearchQueryChange("") },
+                                height = 34.dp,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            )
+                        }
+                        if (mediaFilter != HistoryMediaFilter.ALL && onMediaFilterChange != null) {
+                            VrkaOutlinedButton(
+                                text = stringResource(R.string.btn_clear_filter),
+                                onClick = { onMediaFilterChange(HistoryMediaFilter.ALL) },
+                                height = 34.dp,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -1637,6 +1679,69 @@ private fun JobsSearchBar(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HistoryMediaFilterPill(
+    selected: HistoryMediaFilter,
+    onSelect: (HistoryMediaFilter) -> Unit,
+) {
+    val containerShape = RoundedCornerShape(10.dp)
+    val slotShape = RoundedCornerShape(8.dp)
+    Row(
+        modifier = Modifier
+            .height(34.dp)
+            .clip(containerShape)
+            .background(VrkaTokens.SurfaceElevated)
+            .border(
+                BorderStroke(
+                    0.75.dp,
+                    if (selected != HistoryMediaFilter.ALL) VrkaTokens.Accent.copy(alpha = 0.45f)
+                    else VrkaTokens.BorderSubtle,
+                ),
+                containerShape,
+            )
+            .padding(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val videoActive = selected == HistoryMediaFilter.VIDEO
+        Box(
+            modifier = Modifier
+                .size(width = 30.dp, height = 28.dp)
+                .clip(slotShape)
+                .then(if (videoActive) Modifier.background(VrkaTokens.AccentContainer) else Modifier)
+                .vrkaClickable(shape = slotShape) {
+                    onSelect(if (videoActive) HistoryMediaFilter.ALL else HistoryMediaFilter.VIDEO)
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_videocam),
+                contentDescription = stringResource(R.string.cd_filter_video),
+                tint = if (videoActive) VrkaTokens.AccentLight else VrkaTokens.TextSecondary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        val audioActive = selected == HistoryMediaFilter.AUDIO
+        Box(
+            modifier = Modifier
+                .size(width = 30.dp, height = 28.dp)
+                .clip(slotShape)
+                .then(if (audioActive) Modifier.background(VrkaTokens.AccentContainer) else Modifier)
+                .vrkaClickable(shape = slotShape) {
+                    onSelect(if (audioActive) HistoryMediaFilter.ALL else HistoryMediaFilter.AUDIO)
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_headphones),
+                contentDescription = stringResource(R.string.cd_filter_audio),
+                tint = if (audioActive) VrkaTokens.AccentLight else VrkaTokens.TextSecondary,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }

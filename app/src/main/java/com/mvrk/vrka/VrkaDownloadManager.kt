@@ -189,23 +189,32 @@ class VrkaDownloadManager internal constructor(
     internal suspend fun awaitStorageReady(): StorageStatus =
         storageRuntime?.awaitReady() ?: StorageStatus(StorageReadiness.READY)
 
-    internal fun historyPager(query: String = ""): Pager<Int, DownloadJob>? {
+    internal fun historyPager(
+        query: String = "",
+        mediaFilter: HistoryMediaFilter = HistoryMediaFilter.ALL,
+    ): Pager<Int, DownloadJob>? {
         val repo = repository ?: return null
         val normalizedQuery = query.trim()
         return Pager(
             config = PagingConfig(pageSize = 30, prefetchDistance = 10, enablePlaceholders = false),
-            pagingSourceFactory = { repo.historyPagingSource(normalizedQuery) },
+            pagingSourceFactory = { repo.historyPagingSource(normalizedQuery, mediaFilter) },
         )
     }
 
-    internal suspend fun allTerminalJobIds(query: String = ""): List<String> =
-        repository?.terminalJobIds(query) ?: _jobs.value
-            .filter { it.state.isTerminal && DownloadJobSearch.matches(it, query) }
+    internal suspend fun allTerminalJobIds(
+        query: String = "",
+        mediaFilter: HistoryMediaFilter = HistoryMediaFilter.ALL,
+    ): List<String> =
+        repository?.terminalJobIds(query, mediaFilter) ?: _jobs.value
+            .filter { it.state.isTerminal && DownloadJobSearch.matches(it, query, mediaFilter) }
             .map { it.id }
 
-    internal suspend fun terminalJobCount(query: String = ""): Int =
-        repository?.terminalCount(query) ?: _jobs.value.count {
-            it.state.isTerminal && DownloadJobSearch.matches(it, query)
+    internal suspend fun terminalJobCount(
+        query: String = "",
+        mediaFilter: HistoryMediaFilter = HistoryMediaFilter.ALL,
+    ): Int =
+        repository?.terminalCount(query, mediaFilter) ?: _jobs.value.count {
+            it.state.isTerminal && DownloadJobSearch.matches(it, query, mediaFilter)
         }
 
     private suspend fun refreshCacheFromRepository() {
