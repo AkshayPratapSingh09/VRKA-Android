@@ -77,6 +77,7 @@ internal class AndroidLocalPlayer(
     private var lastLoadedUri: String? = null
     private var preloadedItem: PlayableItem.LocalMedia? = null
     private var activeSource: PlayableItem.LocalMedia? = null
+    internal var onAutoAdvanceListener: ((PlayableItem.LocalMedia) -> Unit)? = null
 
     private var trackOptions: Map<String, TrackGroupOption> = emptyMap()
     private var captionTrackChoices: List<Pair<CaptionTrack, TrackGroupOption>> = emptyList()
@@ -184,20 +185,17 @@ internal class AndroidLocalPlayer(
 
     override fun preload(source: PlayableItem.LocalMedia?) {
         val player = exo ?: return
+        val cur = player.currentMediaItemIndex
         if (source == null) {
             preloadedItem = null
-            if (player.mediaItemCount > 1) {
-                val cur = player.currentMediaItemIndex
-                if (cur + 1 < player.mediaItemCount) {
-                    player.removeMediaItems(cur + 1, player.mediaItemCount)
-                }
+            if (cur + 1 < player.mediaItemCount) {
+                player.removeMediaItems(cur + 1, player.mediaItemCount)
             }
             return
         }
-        if (source == preloadedItem) return
+        if (source == preloadedItem && cur + 1 < player.mediaItemCount) return
         val uri = parseMediaUri(source.uri)
         if (!verifyLocalFileAccess(uri)) return
-        val cur = player.currentMediaItemIndex
         if (cur + 1 < player.mediaItemCount) {
             player.removeMediaItems(cur + 1, player.mediaItemCount)
         }
@@ -380,6 +378,34 @@ internal class AndroidLocalPlayer(
                 reason: Int,
             ) {
                 publishProgress(player)
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (reason != Media3Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
+                val nextSource = preloadedItem ?: return
+                if (mediaItem != null && mediaItem.mediaId.isNotEmpty() && mediaItem.mediaId != nextSource.mediaKey) {
+                    return
+                }
+                activeSource = nextSource
+                lastLoadedUri = nextSource.uri
+                preloadedItem = null
+                hasVideoTrack = false
+                trackOptions = emptyMap()
+                captionTrackChoices = emptyList()
+                videoQualityTrackGroups = emptyMap()
+                _videoQuality.value = VideoQualityState.DEFAULT
+                _captions.value = CaptionState.DEFAULT
+                _captionLines.value = emptyList()
+                _audioTracks.value = AudioTrackState.DEFAULT
+
+                val cur = player.currentMediaItemIndex
+                if (cur > 0) {
+                    player.removeMediaItems(0, cur)
+                }
+                handleTracksChanged(player, player.currentTracks)
+                publishStateSnapshot(player)
+                publishProgress(player)
+                onAutoAdvanceListener?.invoke(nextSource)
             }
 
             override fun onVideoSizeChanged(videoSize: Media3VideoSize) {
@@ -603,9 +629,19 @@ internal class AndroidLocalPlayer(
             updateSurfaceLayout()
         }
 
-        if (!next.audioOnly && next.preferVideoQuality.first != _videoQuality.value.preferredQuality) {
+        if (!next.audioOnly &&
+            (next.preferVideoQuality.first != _videoQuality.value.preferredQuality ||
+                _videoQuality.value.actualQuality == VideoQualityState.AUDIO_ONLY)
+        ) {
+            val nextPreferred = next.preferVideoQuality.first
+            val nextActual = if (_videoQuality.value.actualQuality == VideoQualityState.AUDIO_ONLY) {
+                nextPreferred
+            } else {
+                _videoQuality.value.actualQuality
+            }
             _videoQuality.value = _videoQuality.value.copy(
-                preferredQuality = next.preferVideoQuality.first,
+                preferredQuality = nextPreferred,
+                actualQuality = nextActual,
             )
         }
     }
@@ -720,6 +756,7 @@ internal class AndroidLocalPlayer(
                 .build()
         }
         return MediaItem.Builder()
+            .setMediaId(source.mediaKey)
             .setUri(uri)
             .setSubtitleConfigurations(subs)
             .build()

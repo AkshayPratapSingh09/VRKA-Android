@@ -90,4 +90,46 @@ class QueueControllerTest {
         assertEquals(-1, controller.state.currentIndex)
         assertTrue(controller.state.items.isEmpty())
     }
+
+    @Test
+    fun enablingShuffleAtEndOfSequentialPlaybackStartsFreshShufflePool() {
+        val controller = QueueController(Random(99))
+        controller.setQueue(listOf(item("1"), item("2"), item("3"), item("4")), playIndex = 0)
+
+        assertEquals(1, controller.advance())
+        assertEquals(2, controller.advance())
+        assertEquals(3, controller.advance())
+        assertNull(controller.advance())
+
+        // Enabling shuffle while on the final already-played track must still yield the other tracks.
+        controller.setShuffle(true)
+        val shuffledRemaining = mutableListOf<String>()
+        repeat(3) {
+            val nextIdx = controller.advance()
+            assertTrue("Expected remaining shuffled track after sequential finish", nextIdx != null)
+            shuffledRemaining += controller.state.items[nextIdx!!].jobId!!
+        }
+        assertEquals(setOf("1", "2", "3"), shuffledRemaining.toSet())
+        assertNull(controller.advance())
+    }
+
+    @Test
+    fun shuffleHonorsUpNextQueueAndManualSkipUnderLoopOne() {
+        val controller = QueueController(Random(17))
+        controller.setQueue(listOf(item("a"), item("b"), item("c"), item("d")), playIndex = 0)
+        controller.setShuffle(true)
+        controller.addNext(listOf(item("up1")))
+        assertEquals(1, controller.state.upNextCount)
+
+        // Up Next always takes precedence before random shuffle picks resume.
+        val upNextIdx = controller.advance()
+        assertEquals("up1", controller.state.items[upNextIdx!!].jobId)
+        assertEquals(0, controller.state.upNextCount)
+
+        // LoopMode.One repeats current naturally, while manual skipNext advances via shuffle.
+        controller.setLoopMode(LoopMode.One)
+        assertEquals(upNextIdx, controller.peekNext(userInitiated = false))
+        val manualNext = controller.peekNext(userInitiated = true)
+        assertTrue(manualNext != null && manualNext != upNextIdx)
+    }
 }

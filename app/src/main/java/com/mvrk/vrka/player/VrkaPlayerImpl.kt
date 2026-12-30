@@ -119,6 +119,7 @@ internal class VrkaPlayerImpl(
         localEngine?.let { return it }
         return localEngineFactory().also { created ->
             localEngine = created
+            created.onAutoAdvanceListener = ::onEngineAutoAdvanced
             created.attachVideoContainer(attachedVideoContainer)
             bindEngine(created)
         }
@@ -503,6 +504,7 @@ internal class VrkaPlayerImpl(
         if (enabled) setSleepTimer(null)
         _sleepAfterCurrent.value = enabled
         syncEngineLoop()
+        refreshPrepareNext()
     }
 
     override fun pcmLevels(out: FloatArray): Int =
@@ -542,7 +544,15 @@ internal class VrkaPlayerImpl(
     }
 
     private fun refreshPrepareNext() {
-        prepareNextIndex = controller.peekNext(userInitiated = false)
+        val next = if (_sleepAfterCurrent.value || controller.effectiveLoopMode == LoopMode.One) {
+            null
+        } else {
+            controller.peekNext(userInitiated = false)
+        }
+        if (next != prepareNextIndex || next == null) {
+            prepareNextIndex = next
+            localEngine?.preload(null)
+        }
         prepareNextArmed = false
         maybePreloadNext()
     }
@@ -550,7 +560,8 @@ internal class VrkaPlayerImpl(
     private fun maybePreloadNext() {
         if (released || prepareNextArmed) return
         val nextIndex = prepareNextIndex ?: return
-        if (controller.effectiveLoopMode == LoopMode.One) {
+        if (_sleepAfterCurrent.value || controller.effectiveLoopMode == LoopMode.One) {
+            localEngine?.preload(null)
             prepareNextArmed = true
             return
         }
@@ -578,6 +589,28 @@ internal class VrkaPlayerImpl(
         }
         loudnessScale = item.loudnessScale
         engine.load(item, startPositionMs, playWhenReadyIntent, engineConfig)
+        refreshPrepareNext()
+    }
+
+    internal fun onEngineAutoAdvanced(advancedItem: PlayableItem.LocalMedia) {
+        if (released) return
+        if (_sleepAfterCurrent.value) {
+            _sleepAfterCurrent.value = false
+            syncEngineLoop()
+            pause()
+            return
+        }
+        if (controller.effectiveLoopMode == LoopMode.One) return
+        val next = prepareNextIndex ?: return
+        val expected = controller.state.items.getOrNull(next) ?: return
+        if (expected.mediaKey != advancedItem.mediaKey) return
+        loadGeneration++
+        advancedGeneration = loadGeneration
+        controller.commitNext(next)
+        lastChange = QueueChange.Auto
+        loudnessScale = expected.loudnessScale
+        localEngine?.setConfig(engineConfig)
+        publishQueue(refreshNext = false)
         refreshPrepareNext()
     }
 

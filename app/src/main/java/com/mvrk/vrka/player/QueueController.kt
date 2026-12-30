@@ -322,7 +322,15 @@ internal class QueueController(
         plannedShuffleNext = null
         val nextState = state.copy(shuffle = enabled)
         state = nextState
-        if (orderLock == null) syncPoolFrom(nextState)
+        if (orderLock == null) {
+            syncPoolFrom(nextState)
+            if (enabled && playedPool.isEmpty() && nextState.items.size > 1) {
+                val cur = nextState.currentIndex
+                playedSet.clear()
+                if (cur in nextState.items.indices) playedSet.add(cur)
+                syncPoolFrom(nextState)
+            }
+        }
     }
 
     fun peekNext(userInitiated: Boolean = false): Int? {

@@ -18,6 +18,36 @@ import org.robolectric.RobolectricTestRunner
 class VrkaPlayerSurfaceAndRotationTest {
 
     @Test
+    fun autoAdvanceUpdatesCurrentItemTitleAndQueueChangeInState() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val track1 = PlayableItem.LocalMedia(
+            uri = "file:///media/nonexistent-1.mp4",
+            title = "First Video",
+            jobId = "job-1",
+        )
+        val track2 = PlayableItem.LocalMedia(
+            uri = "file:///media/nonexistent-2.mp4",
+            title = "Second Video",
+            jobId = "job-2",
+        )
+        val player = VrkaPlayerImpl(
+            localEngineFactory = { AndroidLocalPlayer(context) },
+            mainDispatcher = Dispatchers.Main.immediate,
+        )
+        try {
+            player.setQueue(listOf(track1, track2), playIndex = 0, playWhenReady = false)
+            assertEquals("First Video", player.queue.value.currentItem?.displayTitle)
+
+            player.onEngineAutoAdvanced(track2)
+            assertEquals(1, player.queue.value.currentIndex)
+            assertEquals("Second Video", player.queue.value.currentItem?.displayTitle)
+            assertEquals(QueueChange.Auto, player.queue.value.lastChange)
+        } finally {
+            player.release()
+        }
+    }
+
+    @Test
     fun videoSizeAspectRatioAccountsForPixelRatioAndZeroHeight() {
         val standard16x9 = VideoSize(width = 1920, height = 1080)
         assertEquals(16f / 9f, standard16x9.aspectRatio, 0.0001f)

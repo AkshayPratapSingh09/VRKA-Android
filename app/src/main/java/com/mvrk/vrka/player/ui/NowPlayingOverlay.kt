@@ -2153,13 +2153,21 @@ private fun QueueItemRow(
 }
 
 @Composable
-private fun currentQualityLabel(quality: VideoQualityState): String =
-    when (quality.actualQuality) {
-        VideoQualityState.AUDIO_ONLY -> stringResource(R.string.audio_only)
+private fun currentQualityLabel(quality: VideoQualityState): String {
+    if (quality.actualQuality == VideoQualityState.AUDIO_ONLY) {
+        return stringResource(R.string.audio_only)
+    }
+    val actualLabel = when (quality.actualQuality) {
         VideoQualityState.AUTO -> stringResource(R.string.video_quality_auto)
         else -> quality.options.firstOrNull { it.quality == quality.actualQuality }?.label
             ?: quality.actualQuality
     }
+    if (quality.preferredQuality == VideoQualityState.AUTO) {
+        val autoText = stringResource(R.string.video_quality_auto)
+        return if (quality.actualQuality == VideoQualityState.AUTO) autoText else "$autoText · $actualLabel"
+    }
+    return actualLabel
+}
 
 @Composable
 private fun scaleModeLabel(mode: ScaleMode): String = when (mode) {
