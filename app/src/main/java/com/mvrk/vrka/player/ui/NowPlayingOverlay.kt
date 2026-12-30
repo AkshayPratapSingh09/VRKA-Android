@@ -17,7 +17,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,7 +71,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -106,6 +111,8 @@ import com.mvrk.vrka.player.formatProgressClock
 import com.mvrk.vrka.player.showsVideo
 import com.mvrk.vrka.vrkaClickable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
 
 /*
  * Adapted from YMusicV4 (https://github.com/ymusic-io/YMusicV4), licensed under GNU GPLv3.
@@ -380,6 +387,8 @@ internal fun VrkaNowPlayingOverlay(
     val captionLinesState by rememberUpdatedState(captionLines)
     val statusState by rememberUpdatedState(status)
     val currentLocalState by rememberUpdatedState(currentLocal)
+    val fullscreenState by rememberUpdatedState(fullscreen)
+    val inPipState by rememberUpdatedState(inPip)
     val mediaStage = remember(playbackHost) {
         movableContentOf { overlayContent: (@Composable () -> Unit)? ->
             MediaStageBox(
@@ -389,11 +398,17 @@ internal fun VrkaNowPlayingOverlay(
                 videoShown = videoShownState,
                 captionLines = captionLinesState,
                 status = statusState,
+                fullscreen = fullscreenState,
+                gesturesEnabled = !inPipState,
                 overlayControls = overlayContent,
                 onTapSurface = {
                     overlayVisible = !overlayVisible
                     overlayPokeGen++
                 },
+                onToggleFullscreen = { playbackHost.setFullscreen(!fullscreenState) },
+                onSetFullscreen = { playbackHost.setFullscreen(it) },
+                onCollapsePlayer = { playbackHost.closeNowPlaying() },
+                onSetScaleMode = { player.setScaleMode(it) },
                 onRetry = { player.play() },
                 onOpenExternal = { currentLocalState?.uri?.let(onOpenExternal) },
                 modifier = Modifier.fillMaxSize(),
@@ -666,13 +681,28 @@ private fun MediaStageBox(
     videoShown: Boolean,
     captionLines: List<com.mvrk.vrka.player.CaptionLine>,
     status: com.mvrk.vrka.player.PlaybackStatus,
+    fullscreen: Boolean,
+    gesturesEnabled: Boolean,
     overlayControls: (@Composable () -> Unit)?,
     onTapSurface: () -> Unit,
+    onToggleFullscreen: () -> Unit,
+    onSetFullscreen: (Boolean) -> Unit,
+    onCollapsePlayer: () -> Unit,
+    onSetScaleMode: (ScaleMode) -> Unit,
     onRetry: () -> Unit,
     onOpenExternal: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val frameHolder = remember { arrayOfNulls<FrameLayout>(1) }
+    val latestEnabled by rememberUpdatedState(gesturesEnabled)
+    val latestVideoShown by rememberUpdatedState(videoShown)
+    val latestFullscreen by rememberUpdatedState(fullscreen)
+    val latestOnTap by rememberUpdatedState(onTapSurface)
+    val latestOnToggleFullscreen by rememberUpdatedState(onToggleFullscreen)
+    val latestOnSetFullscreen by rememberUpdatedState(onSetFullscreen)
+    val latestOnCollapse by rememberUpdatedState(onCollapsePlayer)
+    val latestOnSetScaleMode by rememberUpdatedState(onSetScaleMode)
+
     DisposableEffect(playbackHost) {
         onDispose {
             frameHolder[0]?.let { playbackHost.detachVideoContainerIfMatches(it) }
@@ -684,7 +714,16 @@ private fun MediaStageBox(
             .background(Color.Black)
             .clipToBounds()
             .pointerInput(Unit) {
-                detectTapGestures { onTapSurface() }
+                detectVideoStageInteractions(
+                    isEnabled = { latestEnabled },
+                    isVideoShown = { latestVideoShown },
+                    isFullscreen = { latestFullscreen },
+                    onTapSurface = { latestOnTap() },
+                    onToggleFullscreen = { latestOnToggleFullscreen() },
+                    onSetFullscreen = { latestOnSetFullscreen(it) },
+                    onCollapsePlayer = { latestOnCollapse() },
+                    onSetScaleMode = { latestOnSetScaleMode(it) },
+                )
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -2203,6 +2242,121 @@ private fun SyncScreenOrientation(
     DisposableEffect(context) {
         onDispose {
             context.findActivity()?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+}
+
+private suspend fun PointerInputScope.detectVideoStageInteractions(
+    isEnabled: () -> Boolean,
+    isVideoShown: () -> Boolean,
+    isFullscreen: () -> Boolean,
+    onTapSurface: () -> Unit,
+    onToggleFullscreen: () -> Unit,
+    onSetFullscreen: (Boolean) -> Unit,
+    onCollapsePlayer: () -> Unit,
+    onSetScaleMode: (ScaleMode) -> Unit,
+) {
+    val verticalThresholdPx = with(this) { 48.dp.toPx() }
+    val doubleTapWindowMs = minOf(viewConfiguration.doubleTapTimeoutMillis, 260L)
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = true)
+        if (!isEnabled()) return@awaitEachGesture
+        val slop = viewConfiguration.touchSlop
+        var totalDx = 0f
+        var totalDy = 0f
+        var draggingVertical = false
+        var pinched = false
+        var aborted = false
+        var zoomAccum = 1f
+
+        var pointerUp = false
+        while (!pointerUp) {
+            val event = awaitPointerEvent(PointerEventPass.Main)
+            val pressed = event.changes.filter { it.pressed }
+            if (event.changes.any { it.isConsumed } && !draggingVertical && !pinched) {
+                aborted = true
+                break
+            }
+            if (pressed.size >= 2) {
+                pinched = true
+                val zoom = event.calculateZoom()
+                if (zoom.isFinite() && zoom > 0f) {
+                    zoomAccum *= zoom
+                    event.changes.forEach { it.consume() }
+                }
+            } else if (pressed.isEmpty()) {
+                pointerUp = true
+            } else if (!pinched) {
+                val change = pressed.first()
+                val delta = change.positionChange()
+                totalDx += delta.x
+                totalDy += delta.y
+                if (!draggingVertical) {
+                    if (abs(totalDy) > slop && abs(totalDy) > abs(totalDx)) {
+                        draggingVertical = true
+                    } else if (abs(totalDx) > slop && abs(totalDx) > abs(totalDy)) {
+                        aborted = true
+                        break
+                    }
+                }
+                if (draggingVertical) {
+                    change.consume()
+                }
+            }
+        }
+
+        if (pinched) {
+            if (isVideoShown()) {
+                when {
+                    zoomAccum >= 1.14f -> onSetScaleMode(ScaleMode.COVER)
+                    zoomAccum <= 0.86f -> onSetScaleMode(ScaleMode.CONTAIN)
+                }
+            }
+            return@awaitEachGesture
+        }
+        if (aborted) return@awaitEachGesture
+
+        if (draggingVertical) {
+            if (totalDy <= -verticalThresholdPx) {
+                if (!isFullscreen()) {
+                    onSetFullscreen(true)
+                }
+            } else if (totalDy >= verticalThresholdPx) {
+                if (isFullscreen()) {
+                    onSetFullscreen(false)
+                } else {
+                    onCollapsePlayer()
+                }
+            }
+            return@awaitEachGesture
+        }
+
+        down.consume()
+        val secondDown = withTimeoutOrNull(doubleTapWindowMs) {
+            awaitFirstDown(requireUnconsumed = true)
+        }
+        if (secondDown == null) {
+            onTapSurface()
+        } else {
+            val secondUp = withTimeoutOrNull(doubleTapWindowMs) {
+                var released = false
+                while (!released) {
+                    val ev = awaitPointerEvent(PointerEventPass.Main)
+                    if (ev.changes.any { it.isConsumed }) return@withTimeoutOrNull false
+                    val active = ev.changes.filter { it.pressed }
+                    if (active.isEmpty()) {
+                        released = true
+                    } else {
+                        val d = active.first().position - secondDown.position
+                        if (abs(d.x) > slop || abs(d.y) > slop) return@withTimeoutOrNull false
+                    }
+                }
+                true
+            }
+            if (secondUp == true) {
+                secondDown.consume()
+                onToggleFullscreen()
+            }
         }
     }
 }
